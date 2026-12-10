@@ -22,7 +22,28 @@ cp -a "$BACKUP/tianchi/." device/sony/tianchi/
 cp -a "$BACKUP/yukon/." device/sony/yukon/
 ln -sfn msm8226 kernel/sony/msm
 
-echo "[3/7] Neutraliser roomservice"
+echo "[3/7] Neutraliser roomservice / repo manifest (build sans .repo projects)"
+# build-manifest.xml appelle `python3 .repo/repo/repo manifest ...` ; si .repo/projects est absent
+# (après nettoyage), on shim pour retourner le manifest local.
+if [ -d .repo/repo ] && [ ! -f .repo/repo/repo.real ]; then
+  cp .repo/repo/repo .repo/repo/repo.real 2>/dev/null || true
+fi
+if [ -d .repo/repo ]; then
+cat > .repo/repo/repo <<'PYREPO'
+#!/usr/bin/env python3
+import os, sys
+if len(sys.argv) > 1 and sys.argv[1] == 'manifest':
+    for p in ['.repo/manifests/default.xml', '.repo/manifest.xml']:
+        if os.path.exists(p):
+            sys.stdout.write(open(p).read()); sys.exit(0)
+    sys.stdout.write('<manifest/>\n'); sys.exit(0)
+real = os.path.join(os.path.dirname(__file__), 'repo.real')
+if os.path.exists(real):
+    os.execv(real, [real] + sys.argv[1:])
+sys.exit(0)
+PYREPO
+chmod +x .repo/repo/repo
+fi
 mkdir -p vendor/lineage/build/tools
 cat > vendor/lineage/build/tools/roomservice.py <<'PY'
 #!/usr/bin/env python
@@ -212,5 +233,37 @@ struct power_module HAL_MODULE_INFO_SYM = {
     .setFeature = set_feature,
 };
 C
+
+# generated_kernel_includes (Soong) : headers_install échoue si le dir gen n'existe pas / sandbox recréé
+python3 - <<'PY2'
+p='vendor/lineage/build/soong/Android.bp'
+s=open(p).read()
+old='cmd: "$(PATH_OVERRIDE_SOONG) $(KERNEL_MAKE_CMD) $(KERNEL_MAKE_FLAGS) -C $(TARGET_KERNEL_SOURCE) O=$(KERNEL_BUILD_OUT_PREFIX)$(genDir) ARCH=$(KERNEL_ARCH) $(KERNEL_CROSS_COMPILE) headers_install",'
+new='cmd: "mkdir -p $(KERNEL_BUILD_OUT_PREFIX)$(genDir) && $(PATH_OVERRIDE_SOONG) $(KERNEL_MAKE_CMD) $(KERNEL_MAKE_FLAGS) -C $(TARGET_KERNEL_SOURCE) O=$(KERNEL_BUILD_OUT_PREFIX)$(genDir) ARCH=$(KERNEL_ARCH) $(KERNEL_CROSS_COMPILE) headers_install",'
+if old in s:
+    open(p,'w').write(s.replace(old,new)); print('patched generated_kernel_includes')
+else:
+    print('generated_kernel_includes already patched or not found')
+PY2
+
+# libbinder (host static, BINDER_IPC_32BIT=1 sur build x86_64) : cast 32-bit -> void*
+python3 - <<'PY2'
+p='frameworks/native/libs/binder/IPCThreadState.cpp'
+s=open(p).read()
+s=s.replace('<< " (" << (void*)btd->data_size','<< " (" << (void*)(uintptr_t)btd->data_size')
+s=s.replace('<< " (" << (void*)btd->offsets_size','<< " (" << (void*)(uintptr_t)btd->offsets_size')
+s=s.replace('const void* cmds = (const void*)bwr.write_buffer;','const void* cmds = (const void*)(uintptr_t)bwr.write_buffer;')
+open(p,'w').write(s)
+print('patched IPCThreadState')
+PY2
+
+# libbinder Parcel.cpp (host static, BINDER_IPC_32BIT=1) : cast 32-bit -> void*
+python3 - <<'PY2'
+p='frameworks/native/libs/binder/Parcel.cpp'
+s=open(p).read()
+s=s.replace('(void*)OBJS[i]','(void*)(uintptr_t)OBJS[i]')
+open(p,'w').write(s)
+print('patched Parcel')
+PY2
 
 echo "[7/7] OK - patchs appliqués"
