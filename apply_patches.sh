@@ -267,3 +267,10 @@ print('patched Parcel')
 PY2
 
 echo "[7/7] OK - patchs appliqués"
+
+
+
+# Signature du créateur de la ROM
+export LINEAGE_BUILDTYPE="Mounir_Rahji"
+export KBUILD_BUILD_USER="Mounir_Rahji"
+export KBUILD_BUILD_HOST="LineageOS"
