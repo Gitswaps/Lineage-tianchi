@@ -36,7 +36,6 @@ public:
     {
         // Rename init
         unlink("/init");
-        rename("/init.real", "/init");
     }
 };
 

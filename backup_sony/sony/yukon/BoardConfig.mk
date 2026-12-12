@@ -135,3 +135,6 @@ endif
 BOARD_SEPOLICY_DIRS += device/sony/yukon/sepolicy
 BOARD_KERNEL_IMAGE_NAME := zImage
 TARGET_KERNEL_CLANG_COMPILE := false
+
+# GCC 13/modpost: tolerate legacy section-mismatch warnings
+TARGET_KERNEL_ADDITIONAL_FLAGS := CONFIG_NO_ERROR_ON_MISMATCH=y
