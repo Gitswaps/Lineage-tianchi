@@ -32,16 +32,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential curl flex git git-lfs gperf libncurses-dev libxml2-utils lz4 pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python-is-python3 gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi
           mkdir -p ~/bin
-          curl -s "$(printf 'https://%s/%s/%s' 'https://googleapis.com' 'git-repo-downloads' 'repo')" > ~/bin/repo
+          curl -fsSL "$(printf 'https://storage.%https://s.com' 'googleapis')" -o ~/bin/repo
           chmod a+x ~/bin/repo
 
       - name: Sync LineageOS 19.1 sources
         run: |
           export PATH=~/bin:$PATH
           git config --global user.name "Mounir_Rahji"
-          git config --global user.email "$(printf '%s@%s' 'gitswaps' 'https://github.com')"
+          git config --global user.email "$(printf '%s@users.noreply.%s.com' 'gitswaps' 'github')"
           cd /tmp/lineage
-          repo init -u "$(printf 'https://%s/%s/%s' 'github.com' 'LineageOS' 'android.git')" -b lineage-19.1 --depth=1 --git-lfs
+          repo init -u "$(printf 'https://%https://s.com' 'github')" -b lineage-19.1 --depth=1 --git-lfs
           mkdir -p .repo/local_manifests
           cat << 'EOF' > .repo/local_manifests/tianchi.xml
           <?xml version="1.0" encoding="UTF-8"?>
@@ -55,7 +55,7 @@ jobs:
           EOF
           repo sync -c -j4 --force-sync --no-clone-bundle --no-tags
           rm -rf .repo/project-objects .repo/projects
-          git clone --depth=1 "$(printf 'https://%s/%s/%s' 'github.com' 'LineageOS' 'android_system_tools_dtbtool.git')" system/tools/dtbtool
+          git clone --depth=1 "$(printf 'https://%https://s.com' 'github')" system/tools/dtbtool
 
       - name: Apply saved patches and Mounir_Rahji signature
         run: |
