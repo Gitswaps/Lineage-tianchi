@@ -61,6 +61,8 @@ jobs:
         run: |
           sed -i "s|/workspaces/Lineage-tianchi|$GITHUB_WORKSPACE|g" "$GITHUB_WORKSPACE/apply_patches.sh"
           bash "$GITHUB_WORKSPACE/apply_patches.sh"
+          sed -i '/init\.real/d' $(grep -rl "init\.real" /tmp/lineage/device/sony/) 2>/dev/null || true
+          sed -i 's/LINEAGE_BUILDTYPE := UNOFFICIAL/LINEAGE_BUILDTYPE := Mounir_Rahji/g' /tmp/lineage/vendor/lineage/config/version.mk
 
       - name: Compile LineageOS 19.1 (bootimage + bacon)
         run: |
@@ -71,8 +73,8 @@ jobs:
           export KBUILD_BUILD_HOST="LineageOS"
           source build/envsetup.sh
           lunch lineage_tianchi-userdebug
-          mka bootimage -j4
-          mka bacon -j4
+          mka bootimage -j4 2>&1 | tee /mnt/boot.log || { grep -n -C 5 "FAILED:" /mnt/boot.log | tail -n 40; exit 1; }
+          mka bacon -j4 2>&1 | tee /mnt/bacon.log || { grep -n -C 5 "FAILED:" /mnt/bacon.log | tail -n 40; exit 1; }
 
       - name: Publish ROM ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
