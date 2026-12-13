@@ -1,0 +1,83 @@
+name: Build LineageOS 19.1 tianchi (Mounir_Rahji)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-rom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout patches and device backup
+        uses: actions/checkout@v4
+
+      - name: Free disk space and setup /mnt/lineage
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
+          sudo docker image prune -af || true
+          sudo mkdir -p /mnt/lineage
+          sudo chown -R $USER:$USER /mnt/lineage
+          ln -sfn /mnt/lineage /tmp/lineage
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          df -h /mnt
+
+      - name: Install build packages and repo tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick libncurses-dev lib32readline-dev lib32z1-dev liblz4-tool libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python-is-python3 gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi
+          mkdir -p ~/bin
+          curl -s https://googleapis.com > ~/bin/repo
+          chmod a+x ~/bin/repo
+
+      - name: Sync LineageOS 19.1 sources
+        run: |
+          export PATH=~/bin:$PATH
+          git config --global user.name "Mounir_Rahji"
+          git config --global user.email "gitswaps@https://github.com"
+          cd /tmp/lineage
+          repo init -u https://github.com -b lineage-19.1 --depth=1 --git-lfs
+          mkdir -p .repo/local_manifests
+          cat << 'EOF' > .repo/local_manifests/tianchi.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <manifest>
+            <project name="LineageOS/android_device_sony_tianchi" path="device/sony/tianchi" remote="github" revision="cm-13.0" />
+            <project name="LineageOS/android_device_sony_yukon" path="device/sony/yukon" remote="github" revision="cm-13.0" />
+            <project name="rmnhg/android_kernel_sony_msm8226" path="kernel/sony/msm8226" remote="github" revision="lineage-15.1" />
+            <project name="TheMuppets/proprietary_vendor_sony" path="vendor/sony" remote="github" revision="cm-12.1" />
+            <project name="LineageOS/android_hardware_sony_timekeep" path="hardware/sony/timekeep" remote="github" revision="lineage-19.1" />
+          </manifest>
+          EOF
+          repo sync -c -j4 --force-sync --no-clone-bundle --no-tags
+          rm -rf .repo/project-objects .repo/projects
+          git clone --depth=1 https://github.com system/tools/dtbtool
+
+      - name: Apply saved patches and Mounir_Rahji signature
+        run: |
+          bash "$GITHUB_WORKSPACE/apply_patches.sh"
+
+      - name: Compile LineageOS 19.1 (bootimage + bacon)
+        run: |
+          cd /tmp/lineage
+          export _JAVA_OPTIONS="-Xmx6g"
+          export LINEAGE_BUILDTYPE="Mounir_Rahji"
+          export KBUILD_BUILD_USER="Mounir_Rahji"
+          export KBUILD_BUILD_HOST="LineageOS"
+          source build/envsetup.sh
+          lunch lineage_tianchi-userdebug
+          mka bootimage -j4
+          mka bacon -j4
+
+      - name: Publish ROM ZIP to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: lineage-19.1-Mounir_Rahji-${{ github.run_number }}
+          name: LineageOS 19.1 tianchi - Mounir_Rahji (#${{ github.run_number }})
+          files: |
+            /tmp/lineage/out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip
+            /tmp/lineage/out/target/product/tianchi/boot.img
