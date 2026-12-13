@@ -59,6 +59,7 @@ jobs:
 
       - name: Apply saved patches and Mounir_Rahji signature
         run: |
+          sed -i "s|/workspaces/Lineage-tianchi|$GITHUB_WORKSPACE|g" "$GITHUB_WORKSPACE/apply_patches.sh"
           bash "$GITHUB_WORKSPACE/apply_patches.sh"
 
       - name: Compile LineageOS 19.1 (bootimage + bacon)
@@ -81,3 +82,4 @@ jobs:
           files: |
             /tmp/lineage/out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip
             /tmp/lineage/out/target/product/tianchi/boot.img
+
