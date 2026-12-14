@@ -21,6 +21,7 @@ jobs:
           sudo mkdir -p /mnt/lineage
           sudo chown -R $USER:$USER /mnt/lineage
           ln -sfn /mnt/lineage /tmp/lineage
+          sudo swapoff /swapfile || true
           sudo fallocate -l 6G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
