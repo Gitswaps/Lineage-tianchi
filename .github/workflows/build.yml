@@ -74,8 +74,8 @@ jobs:
           source build/envsetup.sh
           lunch lineage_tianchi-userdebug
           set -o pipefail
-          mka bootimage -j4
-          mka bacon -j4 2>&1 | tee /mnt/bacon.log || { grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /mnt/bacon.log | tail -n 50; exit 1; }
+          mka bootimage -j4 2>&1 | tee "$HOME/boot.log" || { grep -n -E "FAILED:|error:|Error [1-9]|Syntax error" -C 4 "$HOME/boot.log" | tail -n 50; exit 1; }
+          mka bacon -j4 2>&1 | tee "$HOME/bacon.log" || { grep -n -E "FAILED:|error:|Error [1-9]|Syntax error" -C 4 "$HOME/bacon.log" | tail -n 50; exit 1; }
 
       - name: Publish ROM ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -85,4 +85,5 @@ jobs:
           files: |
             /tmp/lineage/out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip
             /tmp/lineage/out/target/product/tianchi/boot.img
+
 
