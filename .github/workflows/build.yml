@@ -75,7 +75,7 @@ jobs:
           lunch lineage_tianchi-userdebug
           set -o pipefail
           mka bootimage -j4
-          mka bacon -j4 2>&1 | tee /mnt/bacon.log || { grep -n -C 5 "FAILED:" /mnt/bacon.log | tail -n 40; exit 1; }
+          mka bacon -j4 2>&1 | tee /mnt/bacon.log || { grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /mnt/bacon.log | tail -n 50; exit 1; }
 
       - name: Publish ROM ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
