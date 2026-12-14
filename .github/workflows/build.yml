@@ -81,8 +81,8 @@ jobs:
           lunch lineage_tianchi-userdebug
           set -o pipefail
           mka bootimage -j4
-          rm -rf out/target/product/tianchi/obj/KERNEL_OBJ
-          mka bacon -j4 2>&1 | tee /mnt/bacon.log | awk 'NR%50==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/' || { grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /mnt/bacon.log | tail -n 50; exit 1; }
+          find out/target/product/tianchi/obj/KERNEL_OBJ -name "*.o" -delete
+          mka bacon -j4 2>&1 | tee /tmp/bacon.log | awk 'NR%50==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/' || { grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /tmp/bacon.log | tail -n 50; exit 1; }
 
       - name: Publish ROM ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
