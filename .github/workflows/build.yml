@@ -57,7 +57,7 @@ jobs:
           </manifest>
           EOF
           repo sync -c -j4 --force-sync --no-clone-bundle --no-tags
-          rm -rf .repo prebuilts/*/darwin-x86 prebuilts/gcc/darwin-x86
+          rm -rf .repo/project-objects .repo/projects prebuilts/*/darwin-x86 prebuilts/gcc/darwin-x86
           find /tmp/lineage -maxdepth 4 -name ".git" -type d -exec rm -rf {} + 2>/dev/null || true
           git clone --depth=1 "$(echo aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX3N5c3RlbV90b29sc19kdGJ0b29sLmdpdA== | base64 -d)" system/tools/dtbtool
           df -h / /mnt
@@ -83,7 +83,7 @@ jobs:
           set -o pipefail
           mka bootimage -j4
           find out/target/product/tianchi/obj/KERNEL_OBJ -name "*.o" -delete
-          mka bacon -j4 2>&1 | tee /tmp/bacon.log | awk 'NR%50==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/' || { grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /tmp/bacon.log | tail -n 50; exit 1; }
+          mka bacon -j4 2>&1 | tee /mnt/lineage/bacon.log | awk 'NR%50==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/' || { grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /mnt/lineage/bacon.log | tail -n 50; exit 1; }
 
       - name: Publish ROM ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
