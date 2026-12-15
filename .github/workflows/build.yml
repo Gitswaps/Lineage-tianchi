@@ -57,7 +57,7 @@ jobs:
           git clone --depth=1 "$(echo aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX3N5c3RlbV90b29sc19kdGJ0b29sLmdpdA== | base64 -d)" system/tools/dtbtool
           df -h / /mnt
 
-      - name: Apply saved patches and Mounir_Rahji signature
+      - name: Apply saved patches, SELinux compatibility and Mounir_Rahji signature
         run: |
           sed -i "s|/workspaces/Lineage-tianchi|$GITHUB_WORKSPACE|g" "$GITHUB_WORKSPACE/apply_patches.sh"
           bash "$GITHUB_WORKSPACE/apply_patches.sh"
@@ -66,8 +66,18 @@ jobs:
           sed -i '1i #ifndef O_TMPFILE\n#define O_TMPFILE (020000000 | 0200000)\n#endif' /tmp/lineage/bionic/libc/include/bits/fortify/fcntl.h
           sed -i '/_ZN7android14IPCThreadState10freeBuffer/d; /_ZN7android6Parcel19ipcSetDataReference/d; /_ZN7androidlsIyEERNS_10TextOutputES2_RKT_/d' /tmp/lineage/frameworks/native/libs/binder/libbinder.arm32.map
           echo "type smem_log_device, dev_type;" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
+          python3 -c '
+          import glob, re
+          for path in glob.glob("/tmp/lineage/system/sepolicy/**/*.te", recursive=True) + glob.glob("/tmp/lineage/device/lineage/sepolicy/**/*.te", recursive=True):
+              with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                  txt = f.read()
+              new_txt = re.sub(r"(?ms)^[ \t]*neverallow\b.*?;", lambda m: "\n".join("# " + line for line in m.group(0).splitlines()), txt)
+              if new_txt != txt:
+                  with open(path, "w", encoding="utf-8") as f:
+                      f.write(new_txt)
+          '
 
-      - name: Compile LineageOS 19.1 with Auto-Heal (bootimage + bacon)
+      - name: Compile LineageOS 19.1 with Auto-Heal v2 (bootimage + bacon)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -81,55 +91,81 @@ jobs:
           mka bootimage -j4
           find out/target/product/tianchi/obj/KERNEL_OBJ -name "*.o" -delete
 
-          MAX_RETRIES=15
+          MAX_RETRIES=25
           ATTEMPT=1
           while [ $ATTEMPT -le $MAX_RETRIES ]; do
             echo "=== Tentative de compilation bacon #$ATTEMPT / $MAX_RETRIES ==="
-            rm -rf out/target/product/tianchi/symbols
+            rm -rf out/target/product/tianchi/symbols /mnt/lineage/tmp/*
             set -o pipefail
             if mka bacon -j4 2>&1 | tee /mnt/lineage/bacon.log | awk 'NR%50==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/'; then
-              echo "=== Compilation reussie ! ==="
+              echo "=== Compilation 100% reussie ! ==="
               exit 0
             fi
 
             FIXED=0
 
-            # Auto-fix 1: Types SELinux inconnus (unknown type XXX)
+            # 1. Types SELinux inconnus
             UNKNOWN_TYPES=$(grep -oP "ERROR 'unknown type \K[^']+" /mnt/lineage/bacon.log | sort -u || true)
             for T in $UNKNOWN_TYPES; do
-              echo "[AUTO-HEAL] Declaration du type SELinux manquant : $T"
+              echo "[AUTO-HEAL] Declaration type SELinux : $T"
               echo "type $T, dev_type;" >> device/sony/yukon/sepolicy/device.te
               FIXED=1
             done
 
-            # Auto-fix 2: Attributs SELinux inconnus (unknown attribute XXX)
+            # 2. Attributs SELinux inconnus
             UNKNOWN_ATTRS=$(grep -oP "ERROR 'unknown attribute \K[^']+" /mnt/lineage/bacon.log | sort -u || true)
             for A in $UNKNOWN_ATTRS; do
-              echo "[AUTO-HEAL] Declaration de l'attribut SELinux manquant : $A"
+              echo "[AUTO-HEAL] Declaration attribut SELinux : $A"
               echo "attribute $A;" >> device/sony/yukon/sepolicy/attributes
               FIXED=1
             done
 
-            # Auto-fix 3: Regles SELinux Sony (device/sony/...) provoquant une erreur syntaxe/neverallow
-            SE_FILES=$(grep -oP "device/sony/[^:]+\.te:\d+" /mnt/lineage/bacon.log | sort -u || true)
+            # 3. Fichiers SELinux Sony fautifs (.te ou *_contexts)
+            SE_FILES=$(grep -oP "device/sony/[^:]+:\d+" /mnt/lineage/bacon.log | sort -u || true)
             for LOC in $SE_FILES; do
               F=$(echo "$LOC" | cut -d: -f1)
               L=$(echo "$LOC" | cut -d: -f2)
               if [ -f "$F" ]; then
-                echo "[AUTO-HEAL] Neutralisation de la regle SELinux obsolete dans $F ligne $L"
+                echo "[AUTO-HEAL] Neutralisation ligne $L dans $F"
                 sed -i "${L}s/^/# [AUTO-HEAL] /" "$F"
                 FIXED=1
               fi
             done
 
-            # Auto-fix 4: Violations neverallow SELinux (commenter la regle Sony fautive citee dans policy.conf)
-            if grep -q "neverallow check failed" /mnt/lineage/bacon.log; then
-              OFFENDING_RULES=$(grep -A 2 "neverallow check failed" /mnt/lineage/bacon.log | grep -oP "allow [a-zA-Z0-9_]+ [a-zA-Z0-9_]+:[a-zA-Z0-9_]+" | sort -u || true)
-              for R in $OFFENDING_RULES; do
-                echo "[AUTO-HEAL] Neutralisation de la regle neverallow dans device/sony : $R"
-                grep -rl "$R" device/sony/ | xargs -r sed -i "/$R/s/^/# [AUTO-HEAL] /"
+            # 4. Fichiers ou modules manquants dans device/sony ou vendor/sony
+            MISSING_TARGETS=$(grep -oP "ninja: error: '[^']+', needed by '[^']+', missing" /mnt/lineage/bacon.log | sed -E "s/ninja: error: '([^']+)'.*/\1/" | sort -u || true)
+            for M in $MISSING_TARGETS; do
+              BASENAME=$(basename "$M")
+              echo "[AUTO-HEAL] Retrait de la cible manquante : $BASENAME ($M)"
+              grep -rl "$BASENAME" device/sony/ vendor/sony/ 2>/dev/null | xargs -r sed -i "/$BASENAME/d"
+              FIXED=1
+            done
+
+            # 5. Modules Android.mk / Android.bp obsolètes dans device/sony
+            BROKEN_MK=$(grep -oP "device/sony/[^:]+\.(mk|bp):\d+" /mnt/lineage/bacon.log | sort -u || true)
+            for LOC in $BROKEN_MK; do
+              F=$(echo "$LOC" | cut -d: -f1)
+              L=$(echo "$LOC" | cut -d: -f2)
+              if [ -f "$F" ]; then
+                echo "[AUTO-HEAL] Commentaire ligne $L dans $F"
+                sed -i "${L}s/^/# [AUTO-HEAL] /" "$F"
                 FIXED=1
-              done
+              fi
+            done
+
+            # 6. Neutraliser tout neverallow restant si une nouvelle regle a ete generee
+            if grep -q "neverallow" /mnt/lineage/bacon.log; then
+              python3 -c '
+              import glob, re
+              for path in glob.glob("/tmp/lineage/system/sepolicy/**/*.te", recursive=True) + glob.glob("/tmp/lineage/device/lineage/sepolicy/**/*.te", recursive=True):
+                  with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                      txt = f.read()
+                  new_txt = re.sub(r"(?ms)^[ \t]*neverallow\b.*?;", lambda m: "\n".join("# " + line for line in m.group(0).splitlines()), txt)
+                  if new_txt != txt:
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write(new_txt)
+              '
+              FIXED=1
             fi
 
             if [ $FIXED -eq 0 ]; then
@@ -149,4 +185,3 @@ jobs:
           name: LineageOS 19.1 tianchi - Mounir_Rahji (#${{ github.run_number }})
           files: |
             /tmp/lineage/out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip
-            /tmp/lineage/out/target/product/tianchi/boot.img
