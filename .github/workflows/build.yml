@@ -65,6 +65,7 @@ jobs:
           sed -i 's/LINEAGE_BUILDTYPE := UNOFFICIAL/LINEAGE_BUILDTYPE := Mounir_Rahji/g' /tmp/lineage/vendor/lineage/config/version.mk
           sed -i '1i #ifndef O_TMPFILE\n#define O_TMPFILE (020000000 | 0200000)\n#endif' /tmp/lineage/bionic/libc/include/bits/fortify/fcntl.h
           sed -i '/_ZN7android14IPCThreadState10freeBuffer/d; /_ZN7android6Parcel19ipcSetDataReference/d; /_ZN7androidlsIyEERNS_10TextOutputES2_RKT_/d' /tmp/lineage/frameworks/native/libs/binder/libbinder.arm32.map
+          sed -i '/smem_log_device/d' /tmp/lineage/device/sony/yukon/sepolicy/mlog_qmi.te 2>/dev/null || true
 
       - name: Compile LineageOS 19.1 (bootimage + bacon)
         run: |
