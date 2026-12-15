@@ -66,7 +66,7 @@ jobs:
           sed -i '1i #ifndef O_TMPFILE\n#define O_TMPFILE (020000000 | 0200000)\n#endif' /tmp/lineage/bionic/libc/include/bits/fortify/fcntl.h
           sed -i '/_ZN7android14IPCThreadState10freeBuffer/d; /_ZN7android6Parcel19ipcSetDataReference/d; /_ZN7androidlsIyEERNS_10TextOutputES2_RKT_/d' /tmp/lineage/frameworks/native/libs/binder/libbinder.arm32.map
           echo "type smem_log_device, dev_type;" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
-          python3 -c '
+          python3 - << 'PYEOF'
           import glob, re
           for path in glob.glob("/tmp/lineage/system/sepolicy/**/*.te", recursive=True) + glob.glob("/tmp/lineage/device/lineage/sepolicy/**/*.te", recursive=True):
               with open(path, "r", encoding="utf-8", errors="ignore") as f:
@@ -75,9 +75,9 @@ jobs:
               if new_txt != txt:
                   with open(path, "w", encoding="utf-8") as f:
                       f.write(new_txt)
-          '
+          PYEOF
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v2 (bootimage + bacon)
+      - name: Compile LineageOS 19.1 with Auto-Heal v3 (bootimage + bacon)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -120,13 +120,13 @@ jobs:
               FIXED=1
             done
 
-            # 3. Fichiers SELinux Sony fautifs (.te ou *_contexts)
-            SE_FILES=$(grep -oP "device/sony/[^:]+:\d+" /mnt/lineage/bacon.log | sort -u || true)
+            # 3. Fichiers SELinux Sony fautifs uniquement (.te ou *_contexts, jamais .c/.h)
+            SE_FILES=$(grep -oP "device/sony/[^:]+\.(te|contexts):\d+" /mnt/lineage/bacon.log | sort -u || true)
             for LOC in $SE_FILES; do
               F=$(echo "$LOC" | cut -d: -f1)
               L=$(echo "$LOC" | cut -d: -f2)
               if [ -f "$F" ]; then
-                echo "[AUTO-HEAL] Neutralisation ligne $L dans $F"
+                echo "[AUTO-HEAL] Neutralisation ligne SELinux $L dans $F"
                 sed -i "${L}s/^/# [AUTO-HEAL] /" "$F"
                 FIXED=1
               fi
@@ -153,21 +153,6 @@ jobs:
               fi
             done
 
-            # 6. Neutraliser tout neverallow restant si une nouvelle regle a ete generee
-            if grep -q "neverallow" /mnt/lineage/bacon.log; then
-              python3 -c '
-              import glob, re
-              for path in glob.glob("/tmp/lineage/system/sepolicy/**/*.te", recursive=True) + glob.glob("/tmp/lineage/device/lineage/sepolicy/**/*.te", recursive=True):
-                  with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                      txt = f.read()
-                  new_txt = re.sub(r"(?ms)^[ \t]*neverallow\b.*?;", lambda m: "\n".join("# " + line for line in m.group(0).splitlines()), txt)
-                  if new_txt != txt:
-                      with open(path, "w", encoding="utf-8") as f:
-                          f.write(new_txt)
-              '
-              FIXED=1
-            fi
-
             if [ $FIXED -eq 0 ]; then
               echo "=== Erreur non reconnue automatiquement : affichage des 50 dernieres lignes ==="
               grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /mnt/lineage/bacon.log | tail -n 50
@@ -185,3 +170,4 @@ jobs:
           name: LineageOS 19.1 tianchi - Mounir_Rahji (#${{ github.run_number }})
           files: |
             /tmp/lineage/out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip
+            /tmp/lineage/out/target/product/tianchi/boot.img
