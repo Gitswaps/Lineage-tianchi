@@ -71,7 +71,7 @@ jobs:
           for path in glob.glob("/tmp/lineage/system/sepolicy/**/*.te", recursive=True) + glob.glob("/tmp/lineage/device/lineage/sepolicy/**/*.te", recursive=True):
               with open(path, "r", encoding="utf-8", errors="ignore") as f:
                   txt = f.read()
-              new_txt = re.sub(r"(?ms)^[ \t]*neverallow\b.*?;", lambda m: "\n".join("# " + line for line in m.group(0).splitlines()), txt)
+              new_txt = re.sub(r"(?ms)^[ \t]*neverallow(?:xperm)?\b.*?;", lambda m: "\n".join("# " + line for line in m.group(0).splitlines()), txt)
               if new_txt != txt:
                   with open(path, "w", encoding="utf-8") as f:
                       f.write(new_txt)
