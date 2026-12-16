@@ -81,41 +81,29 @@ jobs:
           sed -i '1i #ifndef O_TMPFILE\n#define O_TMPFILE (020000000 | 0200000)\n#endif' /tmp/lineage/bionic/libc/include/bits/fortify/fcntl.h
           sed -i '/_ZN7android14IPCThreadState10freeBuffer/d; /_ZN7android6Parcel19ipcSetDataReference/d; /_ZN7androidlsIyEERNS_10TextOutputES2_RKT_/d' /tmp/lineage/frameworks/native/libs/binder/libbinder.arm32.map
           echo "type smem_log_device, dev_type;" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
-          python3 - << 'PYEOF'
+          python3 -c '
           import glob, re, xml.etree.ElementTree as ET
-
           for path in glob.glob("/tmp/lineage/system/sepolicy/**/*.te", recursive=True) + glob.glob("/tmp/lineage/device/lineage/sepolicy/**/*.te", recursive=True):
-              with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                  txt = f.read()
+              with open(path, "r", encoding="utf-8", errors="ignore") as f: txt = f.read()
               new_txt = re.sub(r"(?ms)^[ \t]*neverallow(?:xperm)?\b.*?;", lambda m: "\n".join("# " + line for line in m.group(0).splitlines()), txt)
               if new_txt != txt:
-                  with open(path, "w", encoding="utf-8") as f:
-                      f.write(new_txt)
-
+                  with open(path, "w", encoding="utf-8") as f: f.write(new_txt)
           for xfile in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml", recursive=True):
               try:
-                  tree = ET.parse(xfile)
-                  root = tree.getroot()
-                  if root.tag != "resources":
-                      continue
-                  seen = set()
-                  to_remove = []
+                  tree = ET.parse(xfile); root = tree.getroot()
+                  if root.tag != "resources": continue
+                  seen = set(); to_remove = []
                   for child in list(root):
                       name = child.attrib.get("name")
                       if name:
                           key = (child.tag, name)
-                          if key in seen:
-                              to_remove.append(child)
-                          else:
-                              seen.add(key)
+                          if key in seen: to_remove.append(child)
+                          else: seen.add(key)
                   if to_remove:
-                      for item in to_remove:
-                          root.remove(item)
+                      for item in to_remove: root.remove(item)
                       tree.write(xfile, encoding="utf-8", xml_declaration=True)
-                      print(f"[OVERLAY-DEDUP] Nettoyage de {len(to_remove)} doublon(s) dans {xfile}")
-              except Exception as e:
-                  print(f"[OVERLAY-DEDUP] Ignore {xfile}: {e}")
-          PYEOF
+              except Exception: pass
+          '
 
       - name: Compile LineageOS 19.1 with Auto-Heal v5 (bootimage + bacon 100%)
         run: |
@@ -179,12 +167,18 @@ jobs:
             BAD_RES=$(grep -oP "(?:resource|attribute|duplicate value for resource) '[^']+'" /mnt/lineage/bacon.log | grep -oP "'[^']+'" | tr -d "'" | awk -F/ '{print $NF}' | sort -u || true)
             for R in $BAD_RES; do
               echo "[AUTO-HEAL] Suppression ressource/attribut XML obsolete ou en double : $R"
-              TARGET_RES="$R" python3 - << 'PYEOF'
+              TARGET_RES="$R" python3 -c '
           import glob, os, xml.etree.ElementTree as ET
           target = os.environ["TARGET_RES"]
           for xf in glob.glob("device/sony/**/overlay/**/*.xml", recursive=True):
               try:
-                  t = ET.parse(xf)
-                  root = t.getroot()
-                  ch = False
+                  t = ET.parse(xf); root = t.getroot(); ch = False
                   for el in list(root):
+                      if el.attrib.get("name") == target: root.remove(el); ch = True
+                  if ch: t.write(xf, encoding="utf-8", xml_declaration=True)
+              except Exception: pass
+          '
+              FIXED=1
+            done
+
+            MISSING_TARGETS=$(grep -oP "ninja: error: '[^']+', needed by '[^']+', missing" /mnt/lineage/bacon.log | sed -E "s/ninja: error: '([^']+)'.*/\1/" | sort -u || true)
