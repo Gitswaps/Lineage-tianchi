@@ -78,7 +78,7 @@ jobs:
           python3 -c 'import glob,re; [open(p,"w").write(re.sub(r"(?ms)^[ \t]*neverallow(?:xperm)?\b.*?;", lambda m: "\n".join("# "+l for l in m.group(0).splitlines()), open(p,errors="ignore").read())) for p in glob.glob("/tmp/lineage/system/sepolicy/**/*.te",recursive=True)+glob.glob("/tmp/lineage/device/lineage/sepolicy/**/*.te",recursive=True)]'
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v6 (bootimage + bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v7 (bootimage + bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -92,7 +92,7 @@ jobs:
           mka bootimage -j4
           find out/target/product/tianchi/obj/KERNEL_OBJ -name "*.o" -delete
 
-          MAX_RETRIES=30
+          MAX_RETRIES=15
           ATTEMPT=1
           while [ $ATTEMPT -le $MAX_RETRIES ]; do
             echo "=== Tentative de compilation bacon #$ATTEMPT / $MAX_RETRIES ==="
@@ -106,20 +106,7 @@ jobs:
 
             FIXED=0
 
-            UNKNOWN_TYPES=$(grep -oP "ERROR 'unknown type \K[^']+" /mnt/lineage/bacon.log | sort -u || true)
-            for T in $UNKNOWN_TYPES; do
-              echo "[AUTO-HEAL] Declaration type SELinux : $T"
-              echo "type $T, dev_type;" >> device/sony/yukon/sepolicy/device.te
-              FIXED=1
-            done
-
-            UNKNOWN_ATTRS=$(grep -oP "ERROR 'unknown attribute \K[^']+" /mnt/lineage/bacon.log | sort -u || true)
-            for A in $UNKNOWN_ATTRS; do
-              echo "[AUTO-HEAL] Declaration attribut SELinux : $A"
-              echo "attribute $A;" >> device/sony/yukon/sepolicy/attributes
-              FIXED=1
-            done
-
+            # 1. Neutraliser en priorite toute ligne SELinux Sony fautive (.te ou *_contexts)
             SE_FILES=$(grep -oP "device/sony/[^:]+\.(te|contexts):\d+" /mnt/lineage/bacon.log | sort -u || true)
             for LOC in $SE_FILES; do
               F=$(echo "$LOC" | cut -d: -f1)
@@ -131,6 +118,27 @@ jobs:
               fi
             done
 
+            # 2. Types SELinux inconnus (uniquement si aucune ligne SELinux Sony n'a deja ete neutralisee)
+            if [ $FIXED -eq 0 ]; then
+              UNKNOWN_TYPES=$(grep -oP "ERROR 'unknown type \K[^']+" /mnt/lineage/bacon.log | grep -v "^reqd_mask_type$" | sort -u || true)
+              for T in $UNKNOWN_TYPES; do
+                echo "[AUTO-HEAL] Declaration type SELinux : $T"
+                echo "type $T, dev_type;" >> device/sony/yukon/sepolicy/device.te
+                FIXED=1
+              done
+            fi
+
+            # 3. Attributs SELinux inconnus
+            if [ $FIXED -eq 0 ]; then
+              UNKNOWN_ATTRS=$(grep -oP "ERROR 'unknown attribute \K[^']+" /mnt/lineage/bacon.log | sort -u || true)
+              for A in $UNKNOWN_ATTRS; do
+                echo "[AUTO-HEAL] Declaration attribut SELinux : $A"
+                echo "attribute $A;" >> device/sony/yukon/sepolicy/attributes
+                FIXED=1
+              done
+            fi
+
+            # 4. Ressources XML d'overlay Sony obsolètes ou en double
             BAD_RES=$(grep -oP "(?:resource|attribute|duplicate value for resource) '[^']+'" /mnt/lineage/bacon.log | grep -oP "'[^']+'" | tr -d "'" | awk -F/ '{print $NF}' | sort -u || true)
             for R in $BAD_RES; do
               echo "[AUTO-HEAL] Suppression ressource/attribut XML obsolete ou en double : $R"
@@ -138,6 +146,7 @@ jobs:
               FIXED=1
             done
 
+            # 5. Fichiers ou modules manquants dans device/sony ou vendor/sony
             MISSING_TARGETS=$(grep -oP "ninja: error: '[^']+', needed by '[^']+', missing" /mnt/lineage/bacon.log | sed -E "s/ninja: error: '([^']+)'.*/\1/" | sort -u || true)
             for M in $MISSING_TARGETS; do
               BASENAME=$(basename "$M")
@@ -146,10 +155,12 @@ jobs:
               FIXED=1
             done
 
+            # 6. Modules Android.mk / Android.bp obsolètes dans device/sony
             BROKEN_MK=$(grep -oP "device/sony/[^:]+\.(mk|bp):\d+" /mnt/lineage/bacon.log | sort -u || true)
             for LOC in $BROKEN_MK; do
               F=$(echo "$LOC" | cut -d: -f1)
               L=$(echo "$LOC" | cut -d: -f2)
+
               if [ -f "$F" ]; then
                 echo "[AUTO-HEAL] Commentaire ligne $L dans $F"
                 sed -i "${L}s/^/# [AUTO-HEAL] /" "$F"
@@ -157,9 +168,10 @@ jobs:
               fi
             done
 
+            # 7. Partition system.img trop petite en fin d'empaquetage
             if grep -qE "Error: .*system\.img.*too large|Out of space|Calculated filesystem size .* larger than partition size" /mnt/lineage/bacon.log; then
               echo "[AUTO-HEAL] Augmentation de BOARD_SYSTEMIMAGE_PARTITION_SIZE pour system.img Android 12"
-                            sed -i 's/BOARD_SYSTEMIMAGE_PARTITION_SIZE := .*/BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2147483648/g' device/sony/tianchi/BoardConfig.mk device/sony/yukon/BoardConfigCommon.mk 2>/dev/null || true
+              sed -i 's/BOARD_SYSTEMIMAGE_PARTITION_SIZE := .*/BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2147483648/g' device/sony/tianchi/BoardConfig.mk device/sony/yukon/BoardConfigCommon.mk 2>/dev/null || true
               FIXED=1
             fi
 
@@ -172,7 +184,6 @@ jobs:
             ATTEMPT=$((ATTEMPT + 1))
           done
           exit 1
-
 
       - name: Publish ROM ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
