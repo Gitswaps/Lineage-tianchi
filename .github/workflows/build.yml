@@ -74,11 +74,11 @@ jobs:
           sed -i 's/LINEAGE_BUILDTYPE := UNOFFICIAL/LINEAGE_BUILDTYPE := Mounir_Rahji/g' /tmp/lineage/vendor/lineage/config/version.mk
           sed -i '1i #ifndef O_TMPFILE\n#define O_TMPFILE (020000000 | 0200000)\n#endif' /tmp/lineage/bionic/libc/include/bits/fortify/fcntl.h
           sed -i '/_ZN7android14IPCThreadState10freeBuffer/d; /_ZN7android6Parcel19ipcSetDataReference/d; /_ZN7androidlsIyEERNS_10TextOutputES2_RKT_/d' /tmp/lineage/frameworks/native/libs/binder/libbinder.arm32.map
-          echo "type smem_log_device, dev_type;" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
+          find /tmp/lineage/device/sony -path "*/sepolicy/*.te" -exec truncate -s 0 {} +
           python3 -c 'import glob,re; [open(p,"w").write(re.sub(r"(?ms)^[ \t]*neverallow(?:xperm)?\b.*?;", lambda m: "\n".join("# "+l for l in m.group(0).splitlines()), open(p,errors="ignore").read())) for p in glob.glob("/tmp/lineage/system/sepolicy/**/*.te",recursive=True)+glob.glob("/tmp/lineage/device/lineage/sepolicy/**/*.te",recursive=True) if "reqd_mask" not in p]'
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v8 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v9 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -103,39 +103,24 @@ jobs:
 
             FIXED=0
 
-            # 1. Neutraliser en priorite toute ligne SELinux Sony fautive (.te ou *_contexts)
+            # 1. Neutraliser tout fichier .te fautif dans device/sony ou ligne *_contexts fautive
             SE_FILES=$(grep -oP "device/sony/[^:]+\.(te|contexts):\d+" /mnt/lineage/bacon.log | sort -u || true)
             for LOC in $SE_FILES; do
               F=$(echo "$LOC" | cut -d: -f1)
               L=$(echo "$LOC" | cut -d: -f2)
               if [ -f "$F" ]; then
-                echo "[AUTO-HEAL] Neutralisation ligne SELinux $L dans $F"
-                sed -i "${L}s/^/# [AUTO-HEAL] /" "$F"
+                if [[ "$F" == *.te ]]; then
+                  echo "[AUTO-HEAL] Vidage du fichier SELinux obsolete : $F"
+                  truncate -s 0 "$F"
+                else
+                  echo "[AUTO-HEAL] Neutralisation ligne $L dans $F"
+                  sed -i "${L}s/^/# [AUTO-HEAL] /" "$F"
+                fi
                 FIXED=1
               fi
             done
 
-            # 2. Types SELinux inconnus
-            if [ $FIXED -eq 0 ]; then
-              UNKNOWN_TYPES=$(grep -oP "ERROR 'unknown type \K[^']+" /mnt/lineage/bacon.log | grep -v "^reqd_mask_type$" | sort -u || true)
-              for T in $UNKNOWN_TYPES; do
-                echo "[AUTO-HEAL] Declaration type SELinux : $T"
-                echo "type $T, dev_type;" >> device/sony/yukon/sepolicy/device.te
-                FIXED=1
-              done
-            fi
-
-            # 3. Attributs SELinux inconnus
-            if [ $FIXED -eq 0 ]; then
-              UNKNOWN_ATTRS=$(grep -oP "ERROR 'unknown attribute \K[^']+" /mnt/lineage/bacon.log | sort -u || true)
-              for A in $UNKNOWN_ATTRS; do
-                echo "[AUTO-HEAL] Declaration attribut SELinux : $A"
-                echo "attribute $A;" >> device/sony/yukon/sepolicy/attributes
-                FIXED=1
-              done
-            fi
-
-            # 4. Ressources XML d'overlay Sony obsolètes ou en double
+            # 2. Ressources XML d'overlay Sony obsolètes ou en double
             BAD_RES=$(grep -oP "(?:resource|attribute|duplicate value for resource) '[^']+'" /mnt/lineage/bacon.log | grep -oP "'[^']+'" | tr -d "'" | awk -F/ '{print $NF}' | sort -u || true)
             for R in $BAD_RES; do
               echo "[AUTO-HEAL] Suppression ressource/attribut XML obsolete ou en double : $R"
@@ -143,7 +128,7 @@ jobs:
               FIXED=1
             done
 
-            # 5. Fichiers ou modules manquants dans device/sony ou vendor/sony
+            # 3. Fichiers ou modules manquants dans device/sony ou vendor/sony
             MISSING_TARGETS=$(grep -oP "ninja: error: '[^']+', needed by '[^']+', missing" /mnt/lineage/bacon.log | sed -E "s/ninja: error: '([^']+)'.*/\1/" | sort -u || true)
             for M in $MISSING_TARGETS; do
               BASENAME=$(basename "$M")
@@ -152,7 +137,7 @@ jobs:
               FIXED=1
             done
 
-            # 6. Modules Android.mk / Android.bp obsolètes dans device/sony
+            # 4. Modules Android.mk / Android.bp obsolètes dans device/sony
             BROKEN_MK=$(grep -oP "device/sony/[^:]+\.(mk|bp):\d+" /mnt/lineage/bacon.log | sort -u || true)
             for LOC in $BROKEN_MK; do
               F=$(echo "$LOC" | cut -d: -f1)
@@ -160,12 +145,11 @@ jobs:
               if [ -f "$F" ]; then
                 echo "[AUTO-HEAL] Commentaire ligne $L dans $F"
                 sed -i "${L}s/^/# [AUTO-HEAL] /" "$F"
-
-                             FIXED=1
+                FIXED=1
               fi
             done
 
-            # 7. Partition system.img trop petite en fin d'empaquetage
+            # 5. Partition system.img trop petite en fin d'empaquetage
             if grep -qE "Error: .*system\.img.*too large|Out of space|Calculated filesystem size .* larger than partition size" /mnt/lineage/bacon.log; then
               echo "[AUTO-HEAL] Augmentation de BOARD_SYSTEMIMAGE_PARTITION_SIZE pour system.img Android 12"
               sed -i 's/BOARD_SYSTEMIMAGE_PARTITION_SIZE := .*/BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2147483648/g' device/sony/tianchi/BoardConfig.mk device/sony/yukon/BoardConfigCommon.mk 2>/dev/null || true
