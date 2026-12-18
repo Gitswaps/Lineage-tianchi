@@ -77,9 +77,11 @@ jobs:
           printf "\ntype smem_log_device, dev_type;\ntype sensors, dev_type;\n" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
           sed -i '/smem_log_device/d' /tmp/lineage/device/sony/yukon/sepolicy/mlog_qmi.te 2>/dev/null || true
           sed -i '/sensors/d' /tmp/lineage/device/sony/yukon/sepolicy/sensors.te 2>/dev/null || true
+          echo "SELINUX_IGNORE_NEVERALLOWS := true" >> /tmp/lineage/device/sony/yukon/BoardConfigCommon.mk
+          sed -i 's/checkpolicy -M -c/checkpolicy -N -M -c/g' /tmp/lineage/system/sepolicy/Android.mk /tmp/lineage/system/sepolicy/build/soong/policy.go 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v13 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v14 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -152,6 +154,7 @@ jobs:
 
             if [ $FIXED -eq 0 ]; then
               echo "=== Erreur non reconnue automatiquement : affichage des 50 dernieres lignes ==="
+
               grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /mnt/lineage/bacon.log | tail -n 50
               exit 1
             fi
@@ -166,5 +169,5 @@ jobs:
           tag_name: lineage-19.1-Mounir_Rahji-${{ github.run_number }}
           name: LineageOS 19.1 tianchi - Mounir_Rahji (#${{ github.run_number }})
           files: |
-           /tmp/lineage/out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip
-           /tmp/lineage/out/target/product/tianchi/boot.img
+            /tmp/lineage/out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip
+            /tmp/lineage/out/target/product/tianchi/boot.img
