@@ -74,10 +74,10 @@ jobs:
           sed -i 's/LINEAGE_BUILDTYPE := UNOFFICIAL/LINEAGE_BUILDTYPE := Mounir_Rahji/g' /tmp/lineage/vendor/lineage/config/version.mk
           sed -i '1i #ifndef O_TMPFILE\n#define O_TMPFILE (020000000 | 0200000)\n#endif' /tmp/lineage/bionic/libc/include/bits/fortify/fcntl.h
           sed -i '/_ZN7android14IPCThreadState10freeBuffer/d; /_ZN7android6Parcel19ipcSetDataReference/d; /_ZN7androidlsIyEERNS_10TextOutputES2_RKT_/d' /tmp/lineage/frameworks/native/libs/binder/libbinder.arm32.map
-          sed -i '/BOARD_SEPOLICY_DIRS/d' /tmp/lineage/device/sony/yukon/BoardConfigCommon.mk /tmp/lineage/device/sony/tianchi/BoardConfig.mk 2>/dev/null || true
+          python3 -c 'import glob,re; [open(p,"w").write(re.sub(r"(?m)^[ \t]*BOARD_SEPOLICY_DIRS\s*[:+]?=.*(?:\\\n.*)*", "", open(p,errors="ignore").read())) for p in glob.glob("/tmp/lineage/device/sony/**/*.mk",recursive=True)]'
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v10 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v11 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
