@@ -71,6 +71,7 @@ jobs:
           sed -i "s|/workspaces/Lineage-tianchi|$GITHUB_WORKSPACE|g" "$GITHUB_WORKSPACE/apply_patches.sh"
           bash "$GITHUB_WORKSPACE/apply_patches.sh"
           sed -i '/init\.real/d' $(grep -rl "init\.real" /tmp/lineage/device/sony/) 2>/dev/null || true
+          find /tmp/lineage/device/sony -name "*.rc" -exec sed -i 's/net_bt_stack/bluetooth/g; s/net_bt_admin/bluetooth/g' {} + 2>/dev/null || true
           sed -i 's/LINEAGE_BUILDTYPE := UNOFFICIAL/LINEAGE_BUILDTYPE := Mounir_Rahji/g' /tmp/lineage/vendor/lineage/config/version.mk
           sed -i '1i #ifndef O_TMPFILE\n#define O_TMPFILE (020000000 | 0200000)\n#endif' /tmp/lineage/bionic/libc/include/bits/fortify/fcntl.h
           sed -i '/_ZN7android14IPCThreadState10freeBuffer/d; /_ZN7android6Parcel19ipcSetDataReference/d; /_ZN7androidlsIyEERNS_10TextOutputES2_RKT_/d' /tmp/lineage/frameworks/native/libs/binder/libbinder.arm32.map
@@ -82,7 +83,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v16 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v17 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -108,13 +109,13 @@ jobs:
 
             FIXED=0
 
-            # 1. Nettoyer toute ligne SELinux Sony fautive (.te ou *_contexts) sans toucher aux .mk
-            SE_FILES=$(grep -oP "device/sony/[^:]+\.(te|contexts):\d+" /mnt/lineage/bacon.log | sort -u || true)
+            # 1. Nettoyer toute ligne SELinux ou init .rc Sony fautive sans toucher aux .mk
+            SE_FILES=$(grep -oP "device/sony/[^:]+\.(te|contexts|rc):\d+" /mnt/lineage/bacon.log | sort -u || true)
             for LOC in $SE_FILES; do
               F=$(echo "$LOC" | cut -d: -f1)
               L=$(echo "$LOC" | cut -d: -f2)
               if [ -f "$F" ]; then
-                echo "[AUTO-HEAL] Neutralisation ligne SELinux $L dans $F"
+                echo "[AUTO-HEAL] Neutralisation ligne $L dans $F"
                 sed -i "${L}s/^/# [AUTO-HEAL] /" "$F"
                 FIXED=1
               fi
@@ -155,17 +156,17 @@ jobs:
             fi
 
             if [ $FIXED -eq 0 ]; then
-            echo "=== Erreur non reconnue automatiquement : affichage des 50 dernieres lignes ==="
-            grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /mnt/lineage/bacon.log | tail -n 50
-            exit 1
+              echo "=== Erreur non reconnue automatiquement : affichage des 50 dernieres lignes ==="
+              grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /mnt/lineage/bacon.log | tail -n 50
+              exit 1
             fi
+
             ATTEMPT=$((ATTEMPT + 1))
-                        done
-            exit 1
+          done
+          exit 1
 
       - name: Publish ROM ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
-
         with:
           tag_name: lineage-19.1-Mounir_Rahji-${{ github.run_number }}
           name: LineageOS 19.1 tianchi - Mounir_Rahji (#${{ github.run_number }})
