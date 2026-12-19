@@ -75,15 +75,15 @@ jobs:
           sed -i 's/LINEAGE_BUILDTYPE := UNOFFICIAL/LINEAGE_BUILDTYPE := Mounir_Rahji/g' /tmp/lineage/vendor/lineage/config/version.mk
           sed -i '1i #ifndef O_TMPFILE\n#define O_TMPFILE (020000000 | 0200000)\n#endif' /tmp/lineage/bionic/libc/include/bits/fortify/fcntl.h
           sed -i '/_ZN7android14IPCThreadState10freeBuffer/d; /_ZN7android6Parcel19ipcSetDataReference/d; /_ZN7androidlsIyEERNS_10TextOutputES2_RKT_/d' /tmp/lineage/frameworks/native/libs/binder/libbinder.arm32.map
-          printf "\ntype smem_log_device, dev_type;\ntype sensors, dev_type;\n" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
+          printf "\ntype smem_log_device, dev_type;\ntype sensors, domain;\ntype sensors_exec, exec_type, vendor_file_type, file_type;\n" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
           sed -i '/smem_log_device/d' /tmp/lineage/device/sony/yukon/sepolicy/mlog_qmi.te 2>/dev/null || true
-          sed -i '/sensors/d' /tmp/lineage/device/sony/yukon/sepolicy/sensors.te 2>/dev/null || true
+          sed -i '/type sensors/d; /init_daemon_domain(sensors)/d' /tmp/lineage/device/sony/yukon/sepolicy/sensors.te 2>/dev/null || true
           printf "\nSELINUX_IGNORE_NEVERALLOWS := true\n" >> /tmp/lineage/device/sony/yukon/BoardConfigCommon.mk
           printf "\nSELINUX_IGNORE_NEVERALLOWS := true\n" >> /tmp/lineage/device/sony/tianchi/BoardConfig.mk
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v17 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v18 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -121,12 +121,18 @@ jobs:
               fi
             done
 
-            # 2. Types SELinux inconnus
+            # 2. Types SELinux inconnus (checkpolicy et checkfc)
             if [ $FIXED -eq 0 ]; then
-              UNKNOWN_TYPES=$(grep -oP "ERROR 'unknown type \K[^']+" /mnt/lineage/bacon.log | grep -v "^reqd_mask_type$" | sort -u || true)
+              UNKNOWN_TYPES=$(grep -oP "(?:ERROR 'unknown type |type )\K[a-zA-Z0-9_]+(?='| is not defined)" /mnt/lineage/bacon.log | grep -v "^reqd_mask_type$" | sort -u || true)
               for T in $UNKNOWN_TYPES; do
                 echo "[AUTO-HEAL] Declaration type SELinux : $T"
-                echo "type $T, dev_type;" >> device/sony/yukon/sepolicy/device.te
+                if [[ "$T" == *_exec ]]; then
+                  echo "type $T, exec_type, vendor_file_type, file_type;" >> device/sony/yukon/sepolicy/device.te
+                elif [[ "$T" == *_prop ]]; then
+                  echo "type $T, property_type;" >> device/sony/yukon/sepolicy/device.te
+                else
+                  echo "type $T, dev_type;" >> device/sony/yukon/sepolicy/device.te
+                fi
                 FIXED=1
               done
             fi
