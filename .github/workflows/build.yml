@@ -83,7 +83,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v22 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v23 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -100,7 +100,6 @@ jobs:
           while [ $ATTEMPT -le $MAX_RETRIES ]; do
             echo "=== Tentative de compilation bacon #$ATTEMPT / $MAX_RETRIES ==="
             rm -rf out/target/product/tianchi/symbols out/target/product/tianchi/obj/PACKAGING /mnt/lineage/tmp/* /mnt/lineage/bacon.log
-            find out/ -name "*.o" -delete 2>/dev/null || true
             df -h / /mnt
             set -o pipefail
             if mka SELINUX_IGNORE_NEVERALLOWS=true bacon -j$(nproc) 2>&1 | tee /mnt/lineage/bacon.log | awk 'NR%100==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/'; then
