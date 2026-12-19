@@ -83,7 +83,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v18 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v19 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -121,9 +121,9 @@ jobs:
               fi
             done
 
-            # 2. Types SELinux inconnus (checkpolicy et checkfc)
+            # 2. Types SELinux inconnus (avec lettres, chiffres, _ et -)
             if [ $FIXED -eq 0 ]; then
-              UNKNOWN_TYPES=$(grep -oP "(?:ERROR 'unknown type |type )\K[a-zA-Z0-9_]+(?='| is not defined)" /mnt/lineage/bacon.log | grep -v "^reqd_mask_type$" | sort -u || true)
+              UNKNOWN_TYPES=$(grep -oP "(?:ERROR 'unknown type |type )\K[a-zA-Z0-9_-]+(?='| is not defined)" /mnt/lineage/bacon.log | grep -v "^reqd_mask_type$" | sort -u || true)
               for T in $UNKNOWN_TYPES; do
                 echo "[AUTO-HEAL] Declaration type SELinux : $T"
                 if [[ "$T" == *_exec ]]; then
