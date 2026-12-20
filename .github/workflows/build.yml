@@ -61,7 +61,7 @@ jobs:
           </manifest>
           EOF
           repo sync -c -j8 --optimized-fetch --force-sync --no-clone-bundle --no-tags
-          rm -rf .repo/project-objects .repo/projects prebuilts/*/darwin-x86 prebuilts/*/windows-x86 prebuilts/gcc/darwin-x86 prebuilts/gcc/windows-x86 prebuilts/qemu-kernel prebuilts/android-emulator prebuilts/gcc/linux-x86/mips prebuilts/gcc/linux-x86/riscv64 prebuilts/gcc/linux-x86/aarch64 prebuilts/gcc/linux-x86/x86 prebuilts/rust/darwin-x86 prebuilts/rust/windows-x86 prebuilts/go/darwin-x86 prebuilts/ndk developers docs pdk external/chromium-webview/prebuilt/arm64 external/chromium-webview/prebuilt/x86 external/chromium-webview/prebuilt/x86_64 external/deqp external/deqp-deps external/skqp external/ltp external/autotest external/swiftshader external/vulkan-validation-layers cts/tools/cts-tradefed/tests
+          rm -rf .repo/project-objects .repo/projects prebuilts/*/darwin-x86 prebuilts/*/windows-x86 prebuilts/gcc/darwin-x86 prebuilts/gcc/windows-x86 prebuilts/qemu-kernel prebuilts/android-emulator prebuilts/gcc/linux-x86/mips prebuilts/gcc/linux-x86/riscv64 prebuilts/gcc/linux-x86/aarch64 prebuilts/gcc/linux-x86/x86 prebuilts/rust/darwin-x86 prebuilts/rust/windows-x86 prebuilts/go/darwin-x86 developers docs pdk external/chromium-webview/prebuilt/arm64 external/chromium-webview/prebuilt/x86 external/chromium-webview/prebuilt/x86_64 external/deqp external/deqp-deps external/skqp external/ltp external/autotest external/swiftshader external/vulkan-validation-layers cts/tools/cts-tradefed/tests
           find /tmp/lineage -maxdepth 4 -name ".git" -type d -exec rm -rf {} + 2>/dev/null || true
           git clone --depth=1 "$(echo aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX3N5c3RlbV90b29sc19kdGJ0b29sLmdpdA== | base64 -d)" system/tools/dtbtool
           df -h / /mnt
@@ -83,7 +83,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v25 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v26 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
