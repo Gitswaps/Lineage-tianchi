@@ -78,12 +78,12 @@ jobs:
           printf "\ntype smem_log_device, dev_type;\ntype sensors, domain;\ntype sensors_exec, exec_type, vendor_file_type, file_type;\n" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
           sed -i '/smem_log_device/d' /tmp/lineage/device/sony/yukon/sepolicy/mlog_qmi.te 2>/dev/null || true
           sed -i '/type sensors/d; /init_daemon_domain(sensors)/d' /tmp/lineage/device/sony/yukon/sepolicy/sensors.te 2>/dev/null || true
-          printf "\nSELINUX_IGNORE_NEVERALLOWS := true\nWITH_DEXPREOPT := false\n" >> /tmp/lineage/device/sony/yukon/BoardConfigCommon.mk
-          printf "\nSELINUX_IGNORE_NEVERALLOWS := true\nWITH_DEXPREOPT := false\n" >> /tmp/lineage/device/sony/tianchi/BoardConfig.mk
+          printf "\nSELINUX_IGNORE_NEVERALLOWS := true\n" >> /tmp/lineage/device/sony/yukon/BoardConfigCommon.mk
+          printf "\nSELINUX_IGNORE_NEVERALLOWS := true\n" >> /tmp/lineage/device/sony/tianchi/BoardConfig.mk
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v37 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v38 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -93,7 +93,6 @@ jobs:
           export KBUILD_BUILD_HOST="LineageOS"
           export SELINUX_IGNORE_NEVERALLOWS=true
           export WITH_TIDY=false
-          export WITH_DEXPREOPT=false
           export DISABLE_ARTIFACT_PATH_REQUIREMENTS=true
           source build/envsetup.sh
           lunch lineage_tianchi-userdebug
@@ -109,14 +108,14 @@ jobs:
             rm -rf out/target/product/tianchi/symbols out/target/product/tianchi/obj/PACKAGING out/soong/.temp /mnt/lineage/tmp/* /mnt/lineage/bacon.log
             df -h / /mnt
             set -o pipefail
-            if mka WITH_TIDY=false WITH_DEXPREOPT=false SELINUX_IGNORE_NEVERALLOWS=true bacon -j$(nproc) 2>&1 | tee /mnt/lineage/bacon.log | awk 'NR%1000==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/'; then
+            if mka WITH_TIDY=false SELINUX_IGNORE_NEVERALLOWS=true bacon -j$(nproc) 2>&1 | tee /mnt/lineage/bacon.log | awk 'NR%1000==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/'; then
               echo "=== Compilation 100% reussie ! ==="
               exit 0
             fi
 
             FIXED=0
 
-            # 0. Manque d'espace disque rapide (sans effacer external/prebuilts pour ne pas tout recompiler)
+                        # 0. Manque d'espace disque rapide (sans effacer external/prebuilts pour ne pas tout recompiler)
             if grep -qi "no space left on device" /mnt/lineage/bacon.log; then
               echo "[AUTO-HEAL] Liberation d'espace disque rapide (symbols + unstripped + temp)"
               rm -rf out/target/product/tianchi/symbols out/soong/.temp /mnt/lineage/tmp/* 2>/dev/null || true
