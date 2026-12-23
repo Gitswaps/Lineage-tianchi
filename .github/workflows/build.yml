@@ -14,14 +14,14 @@ jobs:
       - name: Checkout patches and device backup
         uses: actions/checkout@v4
 
-      - name: Free maximum disk space and configure 2GB Swap on /
+      - name: Free maximum disk space on / and /mnt
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules /usr/local/aws* /usr/local/google-cloud-sdk /opt/az /usr/share/kotlinc /usr/share/gradle* /usr/share/miniconda /usr/local/julia* /usr/share/rust /usr/local/share/edge_driver /usr/local/share/gecko_driver /opt/hostedtoolcache /usr/share/maven* /usr/share/ant /usr/local/share/vcpkg
-          sudo docker image prune -af || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules /usr/local/aws* /usr/local/google-cloud-sdk /opt/az /usr/share/kotlinc /usr/share/gradle* /usr/share/miniconda /usr/local/julia* /usr/share/rust /usr/local/share/edge_driver /usr/local/share/gecko_driver /opt/hostedtoolcache /usr/share/maven* /usr/share/ant /usr/local/share/vcpkg /usr/local/go /usr/local/share/boost /usr/share/doc /usr/share/man /usr/share/icons /var/lib/snapd /snap
+          sudo docker system prune -af --volumes || true
           sudo apt-get clean
           sudo swapoff -a || true
           sudo rm -f /swapfile
-          sudo fallocate -l 2G /swapfile
+          sudo fallocate -l 1G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
@@ -78,12 +78,12 @@ jobs:
           printf "\ntype smem_log_device, dev_type;\ntype sensors, domain;\ntype sensors_exec, exec_type, vendor_file_type, file_type;\n" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
           sed -i '/smem_log_device/d' /tmp/lineage/device/sony/yukon/sepolicy/mlog_qmi.te 2>/dev/null || true
           sed -i '/type sensors/d; /init_daemon_domain(sensors)/d' /tmp/lineage/device/sony/yukon/sepolicy/sensors.te 2>/dev/null || true
-          printf "\nSELINUX_IGNORE_NEVERALLOWS := true\n" >> /tmp/lineage/device/sony/yukon/BoardConfigCommon.mk
-          printf "\nSELINUX_IGNORE_NEVERALLOWS := true\n" >> /tmp/lineage/device/sony/tianchi/BoardConfig.mk
+          printf "\nSELINUX_IGNORE_NEVERALLOWS := true\nWITH_DEXPREOPT := false\n" >> /tmp/lineage/device/sony/yukon/BoardConfigCommon.mk
+          printf "\nSELINUX_IGNORE_NEVERALLOWS := true\nWITH_DEXPREOPT := false\n" >> /tmp/lineage/device/sony/tianchi/BoardConfig.mk
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v35 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v36 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -93,11 +93,12 @@ jobs:
           export KBUILD_BUILD_HOST="LineageOS"
           export SELINUX_IGNORE_NEVERALLOWS=true
           export WITH_TIDY=false
+          export WITH_DEXPREOPT=false
           export DISABLE_ARTIFACT_PATH_REQUIREMENTS=true
           source build/envsetup.sh
           lunch lineage_tianchi-userdebug
 
-          (while true; do sleep 90; rm -rf out/target/product/tianchi/symbols 2>/dev/null || true; done) &
+          (while true; do sleep 60; rm -rf out/target/product/tianchi/symbols /home/runner/actions-runner/cached/*/_diag/Worker_*.log.1 2>/dev/null || true; done) &
           CLEANER_PID=$!
           trap "kill $CLEANER_PID 2>/dev/null || true" EXIT
 
@@ -108,14 +109,14 @@ jobs:
             rm -rf out/target/product/tianchi/symbols out/target/product/tianchi/obj/PACKAGING out/soong/.temp /mnt/lineage/tmp/* /mnt/lineage/bacon.log
             df -h / /mnt
             set -o pipefail
-            if mka WITH_TIDY=false SELINUX_IGNORE_NEVERALLOWS=true bacon -j$(nproc) 2>&1 | tee /mnt/lineage/bacon.log | awk 'NR%250==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/'; then
+            if mka WITH_TIDY=false WITH_DEXPREOPT=false SELINUX_IGNORE_NEVERALLOWS=true bacon -j$(nproc) 2>&1 | tee /mnt/lineage/bacon.log | awk 'NR%1000==0 || /FAILED:|error:|Error [1-9]|Target package:|Package complete:/'; then
               echo "=== Compilation 100% reussie ! ==="
               exit 0
             fi
 
             FIXED=0
 
-            # 0. Manque d'espace disque léger (sans effacer external/prebuilts pour ne pas tout recompiler)
+            # 0. Manque d'espace disque rapide (sans effacer external/prebuilts pour ne pas tout recompiler)
             if grep -qi "no space left on device" /mnt/lineage/bacon.log; then
               echo "[AUTO-HEAL] Liberation d'espace disque rapide (symbols + unstripped + temp)"
               rm -rf out/target/product/tianchi/symbols out/soong/.temp /mnt/lineage/tmp/* 2>/dev/null || true
