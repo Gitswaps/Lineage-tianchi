@@ -75,17 +75,17 @@ jobs:
           sed -i 's/LINEAGE_BUILDTYPE := UNOFFICIAL/LINEAGE_BUILDTYPE := Mounir_Rahji/g' /tmp/lineage/vendor/lineage/config/version.mk
           sed -i '1i #ifndef O_TMPFILE\n#define O_TMPFILE (020000000 | 0200000)\n#endif' /tmp/lineage/bionic/libc/include/bits/fortify/fcntl.h
           sed -i '/_ZN7android14IPCThreadState10freeBuffer/d; /_ZN7android6Parcel19ipcSetDataReference/d; /_ZN7androidlsIyEERNS_10TextOutputES2_RKT_/d' /tmp/lineage/frameworks/native/libs/binder/libbinder.arm32.map
-          printf "\ntype smem_log_device, dev_type;\ntype sensors, domain;\ntype sensors_exec, exec_type, vendor_file_type, file_type;\ntype qseecomd_exec, exec_type, vendor_file_type, file_type;\ntype mm-qcamerad_exec, exec_type, vendor_file_type, file_type;\ntype qmuxd_exec, exec_type, vendor_file_type, file_type;\ntype rmt_storage_exec, exec_type, vendor_file_type, file_type;\ntype wcnss_service_exec, exec_type, vendor_file_type, file_type;\n" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
+          printf "\ntype smem_log_device, dev_type;\ntype sensors, domain;\ntype sensors_exec, exec_type, vendor_file_type, file_type;\ntype qseecomd_exec, exec_type, vendor_file_type, file_type;\ntype mm-qcamerad_exec, exec_type, vendor_file_type, file_type;\ntype qmuxd_exec, exec_type, vendor_file_type, file_type;\ntype rmt_storage_exec, exec_type, vendor_file_type, file_type;\ntype wcnss_service_exec, exec_type, vendor_file_type, file_type;\ntype netmgrd_exec, exec_type, vendor_file_type, file_type;\ntype irsc_util_exec, exec_type, vendor_file_type, file_type;\n" >> /tmp/lineage/device/sony/yukon/sepolicy/device.te
           sed -i '/smem_log_device/d' /tmp/lineage/device/sony/yukon/sepolicy/mlog_qmi.te 2>/dev/null || true
           sed -i '/type sensors/d; /init_daemon_domain(sensors)/d' /tmp/lineage/device/sony/yukon/sepolicy/sensors.te 2>/dev/null || true
-          sed -i '11s/^/# /' /tmp/lineage/device/sony/yukon/sepolicy/thermanager.te 2>/dev/null || true
+          sed -i '9s/^/# /; 11s/^/# /' /tmp/lineage/device/sony/yukon/sepolicy/thermanager.te 2>/dev/null || true
           grep -rl 'name="config_enableAutoPowerModes"' /tmp/lineage/device/sony/ 2>/dev/null | xargs -r sed -i '/name="config_enableAutoPowerModes"/d'
           printf "\nSELINUX_IGNORE_NEVERALLOWS := true\n" >> /tmp/lineage/device/sony/yukon/BoardConfigCommon.mk
           printf "\nSELINUX_IGNORE_NEVERALLOWS := true\n" >> /tmp/lineage/device/sony/tianchi/BoardConfig.mk
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v40 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v41 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -102,6 +102,10 @@ jobs:
           (while true; do
             sleep 60
             rm -rf out/target/product/tianchi/symbols /home/runner/actions-runner/cached/*/_diag/Worker_*.log.1 2>/dev/null || true
+            AVAIL_GB=$(df --output=avail -BG / | tail -n 1 | tr -dc '0-9')
+            if [ -n "$AVAIL_GB" ] && [ "$AVAIL_GB" -lt 12 ]; then
+              find out/soong/.intermediates -type f -name "*.o" -mmin +3 -delete 2>/dev/null || true
+            fi
           done) &
           CLEANER_PID=$!
           trap "kill $CLEANER_PID 2>/dev/null || true" EXIT
@@ -122,9 +126,10 @@ jobs:
 
             # 0. Manque d'espace disque rapide (uniquement entre deux tentatives)
             if grep -qi "no space left on device" /mnt/lineage/bacon.log; then
-              echo "[AUTO-HEAL] Liberation d'espace disque rapide (symbols + unstripped + temp)"
+              echo "[AUTO-HEAL] Liberation d'espace disque rapide (symbols + unstripped + temp + .o anciens)"
               rm -rf out/target/product/tianchi/symbols out/soong/.temp /mnt/lineage/tmp/* 2>/dev/null || true
               find out/soong/.intermediates -type d -name "unstripped" -exec rm -rf {} + 2>/dev/null || true
+              find out/soong/.intermediates -type f -name "*.o" -mmin +1 -delete 2>/dev/null || true
               FIXED=1
             fi
 
