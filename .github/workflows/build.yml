@@ -85,7 +85,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v41 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v42 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -104,7 +104,7 @@ jobs:
             rm -rf out/target/product/tianchi/symbols /home/runner/actions-runner/cached/*/_diag/Worker_*.log.1 2>/dev/null || true
             AVAIL_GB=$(df --output=avail -BG / | tail -n 1 | tr -dc '0-9')
             if [ -n "$AVAIL_GB" ] && [ "$AVAIL_GB" -lt 12 ]; then
-              find out/soong/.intermediates -type f -name "*.o" -mmin +3 -delete 2>/dev/null || true
+              find out/soong/.intermediates/external out/soong/.intermediates/frameworks -type f -name "*.o" -mmin +5 -delete 2>/dev/null || true
             fi
           done) &
           CLEANER_PID=$!
@@ -124,12 +124,12 @@ jobs:
 
             FIXED=0
 
-            # 0. Manque d'espace disque rapide (uniquement entre deux tentatives)
+            # 0. Manque d'espace disque rapide (sans toucher à bionic/ ni prebuilts/)
             if grep -qi "no space left on device" /mnt/lineage/bacon.log; then
-              echo "[AUTO-HEAL] Liberation d'espace disque rapide (symbols + unstripped + temp + .o anciens)"
+              echo "[AUTO-HEAL] Liberation d'espace disque rapide (symbols + unstripped + temp + .o external/frameworks)"
               rm -rf out/target/product/tianchi/symbols out/soong/.temp /mnt/lineage/tmp/* 2>/dev/null || true
               find out/soong/.intermediates -type d -name "unstripped" -exec rm -rf {} + 2>/dev/null || true
-              find out/soong/.intermediates -type f -name "*.o" -mmin +1 -delete 2>/dev/null || true
+              find out/soong/.intermediates/external out/soong/.intermediates/frameworks -type f -name "*.o" -mmin +2 -delete 2>/dev/null || true
               FIXED=1
             fi
 
