@@ -85,7 +85,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v44 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v46 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -103,6 +103,11 @@ jobs:
             sleep 60
             find out/target/product/tianchi/symbols -type f -mmin +2 -delete 2>/dev/null || true
             rm -f /home/runner/actions-runner/cached/*/_diag/Worker_*.log.1 2>/dev/null || true
+            AVAIL_GB=$(df --output=avail -BG / | tail -n 1 | tr -dc '0-9')
+            if [ -n "$AVAIL_GB" ] && [ "$AVAIL_GB" -lt 12 ]; then
+              find out/target/common/obj/JAVA_LIBRARIES -type d \( -name "classes" -o -name "javac" \) -mmin +4 -exec rm -rf {} + 2>/dev/null || true
+              find out/soong/.intermediates -type d -name "unstripped" -mmin +4 -exec rm -rf {} + 2>/dev/null || true
+            fi
           done) &
           CLEANER_PID=$!
           trap "kill $CLEANER_PID 2>/dev/null || true" EXIT
@@ -121,11 +126,12 @@ jobs:
 
             FIXED=0
 
-            # 0. Manque d'espace disque ou fichier intermédiaire transitoire
+            # 0. Manque d'espace disque (+12 Go libérés sans toucher aux .o ni à bionic/)
             if grep -qiE "no space left on device|No such file or directory" /mnt/lineage/bacon.log; then
-              echo "[AUTO-HEAL] Liberation d'espace disque et reprise propre"
+              echo "[AUTO-HEAL] Liberation de +12 Go (symbols + unstripped + caches Java + docs)"
               find out/target/product/tianchi/symbols -type f -delete 2>/dev/null || true
-              rm -rf out/soong/.temp /mnt/lineage/tmp/* 2>/dev/null || true
+              rm -rf out/soong/.temp /mnt/lineage/tmp/* cts development sdk frameworks/base/docs 2>/dev/null || true
+              find out/target/common/obj/JAVA_LIBRARIES -type d \( -name "classes" -o -name "javac" \) -exec rm -rf {} + 2>/dev/null || true
               find out/soong/.intermediates -type d -name "unstripped" -exec rm -rf {} + 2>/dev/null || true
               FIXED=1
             fi
