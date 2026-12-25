@@ -14,7 +14,7 @@ jobs:
       - name: Checkout patches and device backup
         uses: actions/checkout@v4
 
-      - name: Free maximum disk space on / and /mnt and configure 4GB Swap
+      - name: Free maximum disk space on / and /mnt and configure 3GB Swap
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules /usr/local/aws* /usr/local/google-cloud-sdk /opt/az /usr/share/kotlinc /usr/share/gradle* /usr/share/miniconda /usr/local/julia* /usr/share/rust /usr/local/share/edge_driver /usr/local/share/gecko_driver /opt/hostedtoolcache /usr/share/maven* /usr/share/ant /usr/local/share/vcpkg /usr/local/go /usr/local/share/boost /usr/share/doc /usr/share/man /usr/share/icons || true
           sudo docker system prune -af --volumes || true
@@ -22,7 +22,7 @@ jobs:
           sudo swapoff -a || true
           sudo rm -f /swapfile /mnt/swapfile
           sudo mkdir -p /mnt/lineage /mnt/lineage/tmp
-          sudo fallocate -l 4G /mnt/swapfile
+          sudo fallocate -l 3G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
@@ -85,11 +85,11 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v50 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v51 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
-          export _JAVA_OPTIONS="-Xmx4g -Djava.io.tmpdir=/mnt/lineage/tmp"
+          export _JAVA_OPTIONS="-Xmx3500m -Djava.io.tmpdir=/mnt/lineage/tmp"
           export LINEAGE_BUILDTYPE="Mounir_Rahji"
           export KBUILD_BUILD_USER="Mounir_Rahji"
           export KBUILD_BUILD_HOST="LineageOS"
@@ -100,13 +100,13 @@ jobs:
           lunch lineage_tianchi-userdebug
 
           (while true; do
-            sleep 90
-            find out/target/product/tianchi/symbols -type f -mmin +5 -delete 2>/dev/null || true
-            rm -f /home/runner/actions-runner/cached/*/_diag/Worker_*.log.1 2>/dev/null || true
+            sleep 60
+            find out/target/product/tianchi/symbols -type f -mmin +3 -delete 2>/dev/null || true
+            rm -f /home/runner/actions-runner/cached/*/_diag/Worker_*.log.1 /home/runner/actions-runner/cached/*/_diag/pages/*.log 2>/dev/null || true
             AVAIL_GB=$(df --output=avail -BG / | tail -n 1 | tr -dc '0-9')
-            if [ -n "$AVAIL_GB" ] && [ "$AVAIL_GB" -lt 12 ]; then
-              find out/target/common/obj/JAVA_LIBRARIES -type d \( -name "classes" -o -name "javac" \) -mmin +8 -exec rm -rf {} + 2>/dev/null || true
-              find out/soong/.intermediates -type d -name "unstripped" -mmin +8 -exec rm -rf {} + 2>/dev/null || true
+            if [ -n "$AVAIL_GB" ] && [ "$AVAIL_GB" -lt 14 ]; then
+              find out/target/common/obj/JAVA_LIBRARIES out/target/common/obj/APPS -type d \( -name "classes" -o -name "javac" \) -mmin +6 -exec rm -rf {} + 2>/dev/null || true
+              find out/soong/.intermediates -type d \( -name "unstripped" -o -name "javac" -o -name "turbine-combined" \) -mmin +6 -exec rm -rf {} + 2>/dev/null || true
             fi
           done) &
           CLEANER_PID=$!
@@ -126,13 +126,15 @@ jobs:
 
             FIXED=0
 
-            # 0. Libération douce uniquement sur les caches jetables (aucun .a, aucun .o, aucune source)
+            FIXED=0
+
+            # 0. Libération +14 Go sur caches Java/Soong jetables (aucun .a, aucun .o, aucune source)
             if grep -qiE "no space left on device|No such file or directory" /mnt/lineage/bacon.log; then
-              echo "[AUTO-HEAL] Liberation douce des caches jetables (symbols + unstripped + caches Java)"
+              echo "[AUTO-HEAL] Liberation +14 Go (symbols + unstripped + caches Java/APPs/Soong)"
               find out/target/product/tianchi/symbols -type f -delete 2>/dev/null || true
-              rm -rf out/soong/.temp /mnt/lineage/tmp/* 2>/dev/null || true
-              find out/target/common/obj/JAVA_LIBRARIES -type d \( -name "classes" -o -name "javac" \) -exec rm -rf {} + 2>/dev/null || true
-              find out/soong/.intermediates -type d -name "unstripped" -exec rm -rf {} + 2>/dev/null || true
+              rm -rf out/soong/.temp /mnt/lineage/tmp/* /home/runner/actions-runner/cached/*/_diag/pages/*.log 2>/dev/null || true
+              find out/target/common/obj/JAVA_LIBRARIES out/target/common/obj/APPS -type d \( -name "classes" -o -name "javac" \) -exec rm -rf {} + 2>/dev/null || true
+              find out/soong/.intermediates -type d \( -name "unstripped" -o -name "javac" -o -name "turbine-combined" \) -exec rm -rf {} + 2>/dev/null || true
               FIXED=1
             fi
 
