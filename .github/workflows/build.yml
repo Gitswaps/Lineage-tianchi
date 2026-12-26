@@ -68,7 +68,8 @@ jobs:
           git clone --depth=1 "$(echo aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX3N5c3RlbV90b29sc19kdGJ0b29sLmdpdA== | base64 -d)" system/tools/dtbtool
           rm -rf /opt/prebuilts
           mv /mnt/lineage/prebuilts /opt/prebuilts
-          ln -sfn /opt/prebuilts /mnt/lineage/prebuilts
+          mkdir -p /mnt/lineage/prebuilts
+          sudo mount --bind /opt/prebuilts /mnt/lineage/prebuilts
           df -h / /mnt
 
       - name: Apply saved patches, SELinux & Overlay compatibility and Mounir_Rahji signature
@@ -90,7 +91,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v54 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v55 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -125,7 +126,6 @@ jobs:
             echo "=== Tentative de compilation bacon #$ATTEMPT / $MAX_RETRIES ==="
             rm -rf out/target/product/tianchi/symbols out/soong/.temp /mnt/lineage/tmp/* /mnt/lineage/bacon.log
             df -h / /mnt
-            set -o pipefail
             set -o pipefail
             if mka WITH_TIDY=false SELINUX_IGNORE_NEVERALLOWS=true bacon -j3 2>&1 | tee /mnt/lineage/bacon.log | awk 'NR%1000==0 || /FAILED:|error:|Error [1-9]|No space left|Target package:|Package complete:/'; then
               echo "=== Compilation 100% reussie ! ==="
