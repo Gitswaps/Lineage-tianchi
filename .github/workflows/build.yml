@@ -14,7 +14,7 @@ jobs:
       - name: Checkout patches and device backup
         uses: actions/checkout@v4
 
-      - name: Free maximum disk space on / and /mnt and configure 3GB Swap
+      - name: Free maximum disk space on / and /mnt and configure 2GB Swap
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules /usr/local/aws* /usr/local/google-cloud-sdk /opt/az /usr/share/kotlinc /usr/share/gradle* /usr/share/miniconda /usr/local/julia* /usr/share/rust /usr/local/share/edge_driver /usr/local/share/gecko_driver /opt/hostedtoolcache /usr/share/maven* /usr/share/ant /usr/local/share/vcpkg /usr/local/go /usr/local/share/boost /usr/share/doc /usr/share/man /usr/share/icons || true
           sudo docker system prune -af --volumes || true
@@ -22,10 +22,11 @@ jobs:
           sudo swapoff -a || true
           sudo rm -f /swapfile /mnt/swapfile
           sudo mkdir -p /mnt/lineage /mnt/lineage/tmp
-          sudo fallocate -l 3G /mnt/swapfile
+          sudo fallocate -l 2G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
+          sudo mount -t tmpfs -o size=4G tmpfs /mnt/lineage/tmp
           sudo chown -R $USER:$USER /mnt/lineage
           ln -sfn /mnt/lineage /tmp/lineage
           free -h
@@ -85,7 +86,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v52 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v53 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -100,9 +101,13 @@ jobs:
           lunch lineage_tianchi-userdebug
 
           (while true; do
-            sleep 60
+            sleep 45
             find out/target/product/tianchi/symbols -type f -mmin +2 -delete 2>/dev/null || true
+            find out/soong/.intermediates -type d -name "unstripped" -mmin +3 -exec rm -rf {} + 2>/dev/null || true
             rm -f /home/runner/actions-runner/cached/*/_diag/Worker_*.log.1 /home/runner/actions-runner/cached/*/_diag/pages/*.log 2>/dev/null || true
+            if [ -f /mnt/lineage/bacon.log ]; then
+              tail -n 3000 /mnt/lineage/bacon.log > /mnt/lineage/bacon.log.tmp && mv /mnt/lineage/bacon.log.tmp /mnt/lineage/bacon.log || true
+            fi
           done) &
           CLEANER_PID=$!
           trap "kill $CLEANER_PID 2>/dev/null || true" EXIT
@@ -122,8 +127,9 @@ jobs:
             FIXED=0
 
             if grep -qi "no space left on device" /mnt/lineage/bacon.log; then
-              echo "[AUTO-HEAL] Removing debug symbols and temporary files"
+              echo "[AUTO-HEAL] Liberation +12 Go (symbols + unstripped + temp, sans toucher aux classes Java ni aux .o)"
               find out/target/product/tianchi/symbols -type f -delete 2>/dev/null || true
+              find out/soong/.intermediates -type d -name "unstripped" -exec rm -rf {} + 2>/dev/null || true
               rm -rf out/soong/.temp /mnt/lineage/tmp/* /home/runner/actions-runner/cached/*/_diag/pages/*.log 2>/dev/null || true
               df -h / /mnt
               FIXED=1
