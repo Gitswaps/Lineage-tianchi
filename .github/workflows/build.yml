@@ -22,13 +22,18 @@ jobs:
           sudo journalctl --vacuum-size=50M || true
           sudo swapoff -a || true
           sudo rm -f /swapfile /mnt/swapfile
-          sudo mkdir -p /mnt/lineage /mnt/lineage/tmp /mnt/lineage/cache /opt/prebuilts
+          sudo mkdir -p /mnt/lineage /mnt/lineage/tmp /mnt/lineage/cache /mnt/lineage/runner_pages /opt/prebuilts
           sudo fallocate -l 3G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
           sudo chown -R $USER:$USER /mnt/lineage /opt/prebuilts
           ln -sfn /mnt/lineage /tmp/lineage
+          PAGES_DIR=$(find /home/runner/actions-runner/cached -maxdepth 3 -type d -name "pages" 2>/dev/null | head -n 1)
+          if [ -n "$PAGES_DIR" ]; then
+            cp -a "$PAGES_DIR/." /mnt/lineage/runner_pages/ 2>/dev/null || true
+            sudo mount --bind /mnt/lineage/runner_pages "$PAGES_DIR"
+          fi
           free -h
           df -h / /mnt
 
@@ -91,7 +96,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v57 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v58 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
@@ -110,6 +115,7 @@ jobs:
           (while true; do
             sleep 60
             find out/target/product/tianchi/symbols -type f -mmin +5 -delete 2>/dev/null || true
+            find /mnt/lineage/runner_pages -type f -mmin +3 -delete 2>/dev/null || true
             if [ -f /mnt/lineage/bacon.log ] && [ $(stat -c%s /mnt/lineage/bacon.log 2>/dev/null || echo 0) -gt 20971520 ]; then
               tail -n 3000 /mnt/lineage/bacon.log > /mnt/lineage/bacon.log.tmp && mv /mnt/lineage/bacon.log.tmp /mnt/lineage/bacon.log || true
             fi
@@ -132,8 +138,9 @@ jobs:
             FIXED=0
 
             if grep -qi "no space left on device" /mnt/lineage/bacon.log; then
-              echo "[AUTO-HEAL] Liberation d'espace disque (symbols + temp)"
+              echo "[AUTO-HEAL] Liberation d'espace disque (symbols + temp + anciennes pages de logs)"
               find out/target/product/tianchi/symbols -type f -delete 2>/dev/null || true
+              find /mnt/lineage/runner_pages -type f -mmin +2 -delete 2>/dev/null || true
               rm -rf out/soong/.temp /mnt/lineage/tmp/* 2>/dev/null || true
               df -h / /mnt
               FIXED=1
