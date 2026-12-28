@@ -87,17 +87,24 @@ jobs:
 
           echo "=== Cleanup unused Clang toolchains ==="
           du -sh prebuilts/clang/host/linux-x86/clang-* 2>/dev/null || true
-          ACTIVE_CLANG=$(grep -rhoE 'clang-r[0-9a-zA-Z]+' build/soong/cc/config/ build/make/ device/sony/ vendor/sony/ kernel/sony/ 2>/dev/null | sort -u || true)
+          ACTIVE_CLANG=$(grep -rhoE 'clang-[0-9a-zA-Z._-]+' build/ frameworks/rs/ device/sony/ vendor/sony/ kernel/sony/ 2>/dev/null | sort -u || true)
           echo "Active clang refs: $ACTIVE_CLANG"
           for D in prebuilts/clang/host/linux-x86/clang-*; do
             [ -d "$D" ] || continue
             B=$(basename "$D")
-            if [ "$B" = "clang-stable" ] || [ "$B" = "clang-bootstrap" ] || [ "$B" = "clang-r416183b" ] || echo "$ACTIVE_CLANG" | grep -qx "$B"; then
-              echo "KEEP $D"
-            else
-              echo "DELETE unused $D ($(du -sh "$D" 2>/dev/null | cut -f1))"
-              rm -rf "$D"
-            fi
+            case "$B" in
+              clang-stable|clang-bootstrap|clang-3289846|clang-r416183b|clang-r416183b1)
+                echo "KEEP (protected) $D"
+                ;;
+              *)
+                if printf '%s\n' "$ACTIVE_CLANG" | grep -Fqx "$B"; then
+                  echo "KEEP (referenced) $D"
+                else
+                  echo "DELETE unused $D ($(du -sh "$D" 2>/dev/null | cut -f1))"
+                  rm -rf "$D"
+                fi
+                ;;
+            esac
           done
 
           find /tmp/lineage -name ".git" -type d -not -path "*/out/*" -exec rm -rf {} + 2>/dev/null || true
@@ -142,7 +149,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v62 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v63 (bacon 100%)
         run: |
           cd /tmp/lineage
           ROOT_FREE_GB=$(df -BG --output=avail / | tail -n 1 | tr -dc '0-9')
