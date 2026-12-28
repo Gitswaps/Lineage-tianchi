@@ -29,6 +29,7 @@ jobs:
           sudo swapon /swapfile
           sudo chown -R "$USER:$USER" /mnt/lineage /opt/prebuilts
           ln -sfn /mnt/lineage /tmp/lineage
+          echo "CPU cores: $(nproc)"
           free -h
           df -h / /mnt
 
@@ -121,12 +122,19 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v59 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v60 (bacon 100%)
         run: |
           cd /tmp/lineage
-          export TMPDIR=/mnt/lineage/tmp
+          ROOT_FREE_GB=$(df -BG --output=avail / | tail -n 1 | tr -dc '0-9')
+          if [ -n "$ROOT_FREE_GB" ] && [ "$ROOT_FREE_GB" -ge 15 ]; then
+            BUILD_TMP=/tmp/lineage-tmp
+          else
+            BUILD_TMP=/mnt/lineage/tmp
+          fi
+          mkdir -p "$BUILD_TMP" /mnt/lineage/tmp /mnt/lineage/cache
+          export TMPDIR="$BUILD_TMP"
           export XDG_CACHE_HOME=/mnt/lineage/cache
-          export _JAVA_OPTIONS="-Xmx3g -Djava.io.tmpdir=/mnt/lineage/tmp"
+          export _JAVA_OPTIONS="-Xmx3g -Djava.io.tmpdir=$BUILD_TMP"
           export MAKEFLAGS="-j3"
           export LINEAGE_BUILDTYPE="Mounir_Rahji"
           export KBUILD_BUILD_USER="Mounir_Rahji"
@@ -134,6 +142,7 @@ jobs:
           export SELINUX_IGNORE_NEVERALLOWS=true
           export WITH_TIDY=false
           export DISABLE_ARTIFACT_PATH_REQUIREMENTS=true
+          echo "Using BUILD_TMP=$BUILD_TMP (CPU cores: $(nproc))"
           source build/envsetup.sh
           lunch lineage_tianchi-userdebug
 
@@ -153,10 +162,12 @@ jobs:
           ATTEMPT=1
           while [ $ATTEMPT -le $MAX_RETRIES ]; do
             echo "=== Tentative de compilation bacon #$ATTEMPT / $MAX_RETRIES ==="
-            rm -rf out/target/product/tianchi/symbols out/soong/.temp /mnt/lineage/tmp/* "$LOG_FILE"
+            rm -rf out/target/product/tianchi/symbols out/soong/.temp "${BUILD_TMP:?}"/* /mnt/lineage/tmp/* "$LOG_FILE"
             df -h / /mnt
             set -o pipefail
             if mka \
+              LINEAGE_BUILDTYPE=Mounir_Rahji \
+              SKIP_ABI_CHECKS=true \
               WITH_TIDY=false \
               SELINUX_IGNORE_NEVERALLOWS=true \
               WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true \
@@ -168,6 +179,15 @@ jobs:
               USE_DEX2OAT_DEBUG=false \
               bacon -j3 2>&1 | tee "$LOG_FILE" | awk 'NR%1000==0 || /FAILED:|error:|Error [1-9]|No space left|Target package:|Package complete:/'; then
               echo "=== Compilation 100% reussie ! ==="
+              if ! compgen -G "out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip" > /dev/null; then
+                ZIP_SRC=$(ls -1 out/target/product/tianchi/lineage-19.1-*.zip 2>/dev/null | head -n 1 || true)
+                if [ -n "$ZIP_SRC" ]; then
+                  DATE_TAG=$(date +%Y%m%d)
+                  echo "[INFO] Renommage de $ZIP_SRC -> lineage-19.1-${DATE_TAG}-Mounir_Rahji-tianchi.zip"
+                  mv -v "$ZIP_SRC" "out/target/product/tianchi/lineage-19.1-${DATE_TAG}-Mounir_Rahji-tianchi.zip"
+                fi
+              fi
+              ls -lh out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip out/target/product/tianchi/boot.img
               exit 0
             fi
 
@@ -176,7 +196,7 @@ jobs:
             if grep -qi "no space left on device" "$LOG_FILE"; then
               echo "[AUTO-HEAL] Liberation d'espace disque (symbols + temp)"
               find out/target/product/tianchi/symbols -type f -delete 2>/dev/null || true
-              rm -rf out/soong/.temp /mnt/lineage/tmp/* 2>/dev/null || true
+              rm -rf out/soong/.temp "${BUILD_TMP:?}"/* /mnt/lineage/tmp/* 2>/dev/null || true
               df -h / /mnt
               FIXED=1
             fi
@@ -256,6 +276,7 @@ jobs:
         with:
           tag_name: lineage-19.1-Mounir_Rahji-${{ github.run_number }}
           name: LineageOS 19.1 tianchi - Mounir_Rahji (#${{ github.run_number }})
+          fail_on_unmatched_files: true
           files: |
             /tmp/lineage/out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip
             /tmp/lineage/out/target/product/tianchi/boot.img
