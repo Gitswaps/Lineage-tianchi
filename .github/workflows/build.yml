@@ -16,10 +16,12 @@ jobs:
 
       - name: Free maximum disk space on / and /mnt and configure 2GB Swap
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules /usr/local/aws* /usr/local/google-cloud-sdk /opt/az /usr/share/kotlinc /usr/share/gradle* /usr/share/miniconda /usr/local/julia* /usr/share/rust /usr/local/share/edge_driver /usr/local/share/gecko_driver /opt/hostedtoolcache /usr/share/maven* /usr/share/ant /usr/local/share/vcpkg /usr/local/go /usr/local/share/boost /usr/share/doc /usr/share/man /usr/share/icons /usr/share/fonts /usr/lib/mono /usr/local/lib/heroku /usr/share/php /usr/share/sbt /opt/microsoft /opt/pipx /home/linuxbrew || true
+          sudo systemctl stop docker docker.socket containerd || true
           sudo docker system prune -af --volumes || true
+          sudo apt-get purge -y --auto-remove azure-cli google-cloud-cli microsoft-edge-stable google-chrome-stable firefox 'postgresql*' 'mysql*' 'temurin-*' 'dotnet-*' 'mono-*' || true
+          sudo rm -rf /var/lib/docker /var/lib/containerd /usr/lib/jvm /opt/google /usr/lib/firefox /usr/lib/google-chrome /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules /usr/local/aws* /usr/local/google-cloud-sdk /opt/az /usr/share/kotlinc /usr/share/gradle* /usr/share/miniconda /usr/local/julia* /usr/share/rust /usr/local/share/edge_driver /usr/local/share/gecko_driver /opt/hostedtoolcache /usr/share/maven* /usr/share/ant /usr/local/share/vcpkg /usr/local/go /usr/local/share/boost /usr/share/doc /usr/share/man /usr/share/icons /usr/share/fonts /usr/lib/mono /usr/local/lib/heroku /usr/share/php /usr/share/sbt /opt/microsoft /opt/pipx /home/linuxbrew /home/runner/.cache /home/runner/.dotnet /home/runner/.rustup /home/runner/.cargo /home/runner/.npm /root/.cache /var/cache/apt/* /var/lib/apt/lists/* || true
           sudo apt-get clean
-          sudo journalctl --vacuum-size=50M || true
+          sudo journalctl --vacuum-size=20M || true
           sudo swapoff -a || true
           sudo rm -f /swapfile /mnt/swapfile
           sudo mkdir -p /mnt/lineage /mnt/lineage/tmp /mnt/lineage/cache /opt/prebuilts
@@ -38,6 +40,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bc bison build-essential curl flex git git-lfs gperf libncurses-dev libncurses6 libxml2-utils lz4 pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python-is-python3 gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi
           sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
           sudo ln -sf /usr/lib/x86_64-linux-gnu/libncurses.so.6 /usr/lib/x86_64-linux-gnu/libncurses.so.5
           sudo ln -sf /usr/lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5
           mkdir -p ~/bin
@@ -81,7 +84,24 @@ jobs:
             external/chromium-webview/prebuilt/x86_64 \
             external/deqp external/deqp-deps external/skqp external/ltp \
             external/autotest external/swiftshader external/vulkan-validation-layers
-          find /tmp/lineage -maxdepth 4 -name ".git" -type d -exec rm -rf {} + 2>/dev/null || true
+
+          echo "=== Cleanup unused Clang toolchains ==="
+          du -sh prebuilts/clang/host/linux-x86/clang-* 2>/dev/null || true
+          ACTIVE_CLANG=$(grep -rhoE 'clang-r[0-9a-zA-Z]+' build/soong/cc/config/ build/make/ device/sony/ vendor/sony/ kernel/sony/ 2>/dev/null | sort -u || true)
+          echo "Active clang refs: $ACTIVE_CLANG"
+          for D in prebuilts/clang/host/linux-x86/clang-*; do
+            [ -d "$D" ] || continue
+            B=$(basename "$D")
+            if [ "$B" = "clang-stable" ] || [ "$B" = "clang-bootstrap" ] || [ "$B" = "clang-r416183b" ] || echo "$ACTIVE_CLANG" | grep -qx "$B"; then
+              echo "KEEP $D"
+            else
+              echo "DELETE unused $D ($(du -sh "$D" 2>/dev/null | cut -f1))"
+              rm -rf "$D"
+            fi
+          done
+
+          find /tmp/lineage -name ".git" -type d -not -path "*/out/*" -exec rm -rf {} + 2>/dev/null || true
+          rm -rf /mnt/lineage/cache/* 2>/dev/null || true
           git clone --depth=1 "$(echo aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX3N5c3RlbV90b29sc19kdGJ0b29sLmdpdA== | base64 -d)" system/tools/dtbtool
 
           ROOT_DEV=$(df --output=source / | tail -n 1)
@@ -122,7 +142,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v61 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v62 (bacon 100%)
         run: |
           cd /tmp/lineage
           ROOT_FREE_GB=$(df -BG --output=avail / | tail -n 1 | tr -dc '0-9')
@@ -154,6 +174,12 @@ jobs:
             if [ -f "$LOG_FILE" ] && [ $(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0) -gt 20971520 ]; then
               tail -n 3000 "$LOG_FILE" > "${LOG_FILE}.tmp" && mv "${LOG_FILE}.tmp" "$LOG_FILE" || true
             fi
+            AVAIL_MB=$(df -m / | awk 'NR==2 {print $4}')
+            MEM_AVAIL_MB=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+            if [ -f /swapfile ] && [ "${AVAIL_MB:-99999}" -lt 5120 ] && [ "${MEM_AVAIL_MB:-0}" -ge 3072 ]; then
+              echo "[AUTO-CLEAN] Disque bas (${AVAIL_MB}M libres) : liberation de /swapfile (2G)"
+              sudo swapoff /swapfile 2>/dev/null && sudo rm -f /swapfile || true
+            fi
           done) &
           CLEANER_PID=$!
           trap "kill $CLEANER_PID 2>/dev/null || true" EXIT
@@ -162,7 +188,7 @@ jobs:
           ATTEMPT=1
           while [ $ATTEMPT -le $MAX_RETRIES ]; do
             echo "=== Tentative de compilation bacon #$ATTEMPT / $MAX_RETRIES ==="
-            rm -rf out/target/product/tianchi/symbols out/soong/.temp "${BUILD_TMP:?}"/* /mnt/lineage/tmp/* "$LOG_FILE"
+            rm -rf out/target/product/tianchi/symbols out/soong/.temp "${BUILD_TMP:?}"/* /mnt/lineage/tmp/* /mnt/lineage/cache/* "$LOG_FILE"
             df -h / /mnt
             set -o pipefail
             if mka \
@@ -194,10 +220,18 @@ jobs:
             FIXED=0
 
             if grep -qi "no space left on device" "$LOG_FILE"; then
-              echo "[AUTO-HEAL] Liberation d'espace disque (symbols + temp)"
+              echo "[AUTO-HEAL] Liberation d'espace disque (symbols + temp + cache + swapfile)"
               find out/target/product/tianchi/symbols -type f -delete 2>/dev/null || true
-              rm -rf out/soong/.temp "${BUILD_TMP:?}"/* /mnt/lineage/tmp/* 2>/dev/null || true
+              rm -rf out/soong/.temp "${BUILD_TMP:?}"/* /mnt/lineage/tmp/* /mnt/lineage/cache/* 2>/dev/null || true
+              if [ -f /swapfile ]; then
+                MEM_AVAIL_MB=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+                if [ "${MEM_AVAIL_MB:-0}" -ge 3072 ]; then
+                  sudo swapoff /swapfile 2>/dev/null && sudo rm -f /swapfile || true
+                fi
+              fi
+              sudo journalctl --vacuum-size=10M 2>/dev/null || true
               df -h / /mnt
+              du -sh out/* out/target/product/tianchi/* 2>/dev/null | sort -hr | head -n 15 || true
               FIXED=1
             fi
 
