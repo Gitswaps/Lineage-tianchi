@@ -14,26 +14,21 @@ jobs:
       - name: Checkout patches and device backup
         uses: actions/checkout@v4
 
-      - name: Free maximum disk space on / and /mnt and configure 3GB Swap
+      - name: Free maximum disk space on / and /mnt and configure 2GB Swap
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules /usr/local/aws* /usr/local/google-cloud-sdk /opt/az /usr/share/kotlinc /usr/share/gradle* /usr/share/miniconda /usr/local/julia* /usr/share/rust /usr/local/share/edge_driver /usr/local/share/gecko_driver /opt/hostedtoolcache /usr/share/maven* /usr/share/ant /usr/local/share/vcpkg /usr/local/go /usr/local/share/boost /usr/share/doc /usr/share/man /usr/share/icons || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules /usr/local/aws* /usr/local/google-cloud-sdk /opt/az /usr/share/kotlinc /usr/share/gradle* /usr/share/miniconda /usr/local/julia* /usr/share/rust /usr/local/share/edge_driver /usr/local/share/gecko_driver /opt/hostedtoolcache /usr/share/maven* /usr/share/ant /usr/local/share/vcpkg /usr/local/go /usr/local/share/boost /usr/share/doc /usr/share/man /usr/share/icons /usr/share/fonts /usr/lib/mono /usr/local/lib/heroku /usr/share/php /usr/share/sbt /opt/microsoft /opt/pipx /home/linuxbrew || true
           sudo docker system prune -af --volumes || true
           sudo apt-get clean
           sudo journalctl --vacuum-size=50M || true
           sudo swapoff -a || true
           sudo rm -f /swapfile /mnt/swapfile
-          sudo mkdir -p /mnt/lineage /mnt/lineage/tmp /mnt/lineage/cache /mnt/lineage/runner_pages /opt/prebuilts
-          sudo fallocate -l 3G /mnt/swapfile
-          sudo chmod 600 /mnt/swapfile
-          sudo mkswap /mnt/swapfile
-          sudo swapon /mnt/swapfile
-          sudo chown -R $USER:$USER /mnt/lineage /opt/prebuilts
+          sudo mkdir -p /mnt/lineage /mnt/lineage/tmp /mnt/lineage/cache /opt/prebuilts
+          sudo fallocate -l 2G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          sudo chown -R "$USER:$USER" /mnt/lineage /opt/prebuilts
           ln -sfn /mnt/lineage /tmp/lineage
-          PAGES_DIR=$(find /home/runner/actions-runner/cached -maxdepth 3 -type d -name "pages" 2>/dev/null | head -n 1)
-          if [ -n "$PAGES_DIR" ]; then
-            cp -a "$PAGES_DIR/." /mnt/lineage/runner_pages/ 2>/dev/null || true
-            sudo mount --bind /mnt/lineage/runner_pages "$PAGES_DIR"
-          fi
           free -h
           df -h / /mnt
 
@@ -68,14 +63,44 @@ jobs:
           </manifest>
           EOF
           repo sync -c -j8 --optimized-fetch --force-sync --no-clone-bundle --no-tags
-          rm -rf .repo/project-objects .repo/projects prebuilts/*/darwin-x86 prebuilts/*/windows-x86 prebuilts/gcc/darwin-x86 prebuilts/gcc/windows-x86 prebuilts/qemu-kernel prebuilts/android-emulator prebuilts/gcc/linux-x86/mips prebuilts/gcc/linux-x86/riscv64 prebuilts/gcc/linux-x86/aarch64 prebuilts/gcc/linux-x86/x86 prebuilts/rust/darwin-x86 prebuilts/rust/windows-x86 prebuilts/go/darwin-x86 prebuilts/clang/host/darwin-x86 prebuilts/build-tools/darwin-x86 developers docs pdk external/chromium-webview/prebuilt/arm64 external/chromium-webview/prebuilt/x86 external/chromium-webview/prebuilt/x86_64 external/deqp external/deqp-deps external/skqp external/ltp external/autotest external/swiftshader external/vulkan-validation-layers cts/tools/cts-tradefed/tests
+          rm -rf \
+            .repo/project-objects .repo/projects \
+            prebuilts/*/darwin-x86 prebuilts/*/windows-x86 \
+            prebuilts/gcc/darwin-x86 prebuilts/gcc/windows-x86 \
+            prebuilts/qemu-kernel prebuilts/android-emulator \
+            prebuilts/gcc/linux-x86/mips prebuilts/gcc/linux-x86/riscv64 \
+            prebuilts/gcc/linux-x86/aarch64 prebuilts/gcc/linux-x86/x86 \
+            prebuilts/rust/darwin-x86 prebuilts/rust/windows-x86 \
+            prebuilts/go/darwin-x86 prebuilts/clang/host/darwin-x86 \
+            prebuilts/build-tools/darwin-x86 \
+            cts/tests cts/hostsidetests cts/apps development/samples \
+            developers docs pdk \
+            external/chromium-webview/prebuilt/arm64 \
+            external/chromium-webview/prebuilt/x86 \
+            external/chromium-webview/prebuilt/x86_64 \
+            external/deqp external/deqp-deps external/skqp external/ltp \
+            external/autotest external/swiftshader external/vulkan-validation-layers
           find /tmp/lineage -maxdepth 4 -name ".git" -type d -exec rm -rf {} + 2>/dev/null || true
           git clone --depth=1 "$(echo aHR0cHM6Ly9naXRodWIuY29tL0xpbmVhZ2VPUy9hbmRyb2lkX3N5c3RlbV90b29sc19kdGJ0b29sLmdpdA== | base64 -d)" system/tools/dtbtool
-          rm -rf /opt/prebuilts
-          mv /mnt/lineage/prebuilts /opt/prebuilts
-          mkdir -p /mnt/lineage/prebuilts
-          sudo mount --bind /opt/prebuilts /mnt/lineage/prebuilts
+
+          ROOT_DEV=$(df --output=source / | tail -n 1)
+          MNT_DEV=$(df --output=source /mnt | tail -n 1)
+          if [ "$ROOT_DEV" != "$MNT_DEV" ]; then
+            sudo rm -rf /opt/prebuilts /opt/external
+            sudo mv /mnt/lineage/prebuilts /opt/prebuilts
+            mkdir -p /mnt/lineage/prebuilts
+            sudo mount --bind /opt/prebuilts /mnt/lineage/prebuilts
+
+            ROOT_FREE_GB=$(df -BG --output=avail / | tail -n 1 | tr -dc '0-9')
+            EXT_SIZE_GB=$(du -sBG /mnt/lineage/external | cut -f1 | tr -dc '0-9')
+            if [ -n "$ROOT_FREE_GB" ] && [ -n "$EXT_SIZE_GB" ] && [ "$((ROOT_FREE_GB - EXT_SIZE_GB))" -ge 20 ]; then
+              sudo mv /mnt/lineage/external /opt/external
+              mkdir -p /mnt/lineage/external
+              sudo mount --bind /opt/external /mnt/lineage/external
+            fi
+          fi
           df -h / /mnt
+          du -sh /mnt/lineage/* 2>/dev/null | sort -hr | head -n 15
 
       - name: Apply saved patches, SELinux & Overlay compatibility and Mounir_Rahji signature
         run: |
@@ -96,13 +121,13 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v58 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v59 (bacon 100%)
         run: |
           cd /tmp/lineage
           export TMPDIR=/mnt/lineage/tmp
           export XDG_CACHE_HOME=/mnt/lineage/cache
           export _JAVA_OPTIONS="-Xmx3g -Djava.io.tmpdir=/mnt/lineage/tmp"
-          export MAKEFLAGS="-j2"
+          export MAKEFLAGS="-j3"
           export LINEAGE_BUILDTYPE="Mounir_Rahji"
           export KBUILD_BUILD_USER="Mounir_Rahji"
           export KBUILD_BUILD_HOST="LineageOS"
@@ -112,12 +137,13 @@ jobs:
           source build/envsetup.sh
           lunch lineage_tianchi-userdebug
 
+          LOG_FILE="/tmp/bacon.log"
+
           (while true; do
             sleep 60
-            find out/target/product/tianchi/symbols -type f -mmin +5 -delete 2>/dev/null || true
-            find /mnt/lineage/runner_pages -type f -mmin +3 -delete 2>/dev/null || true
-            if [ -f /mnt/lineage/bacon.log ] && [ $(stat -c%s /mnt/lineage/bacon.log 2>/dev/null || echo 0) -gt 20971520 ]; then
-              tail -n 3000 /mnt/lineage/bacon.log > /mnt/lineage/bacon.log.tmp && mv /mnt/lineage/bacon.log.tmp /mnt/lineage/bacon.log || true
+            find out/target/product/tianchi/symbols -type f -mmin +2 -delete 2>/dev/null || true
+            if [ -f "$LOG_FILE" ] && [ $(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0) -gt 20971520 ]; then
+              tail -n 3000 "$LOG_FILE" > "${LOG_FILE}.tmp" && mv "${LOG_FILE}.tmp" "$LOG_FILE" || true
             fi
           done) &
           CLEANER_PID=$!
@@ -127,27 +153,36 @@ jobs:
           ATTEMPT=1
           while [ $ATTEMPT -le $MAX_RETRIES ]; do
             echo "=== Tentative de compilation bacon #$ATTEMPT / $MAX_RETRIES ==="
-            rm -rf out/target/product/tianchi/symbols out/soong/.temp /mnt/lineage/tmp/* /mnt/lineage/bacon.log
+            rm -rf out/target/product/tianchi/symbols out/soong/.temp /mnt/lineage/tmp/* "$LOG_FILE"
             df -h / /mnt
             set -o pipefail
-            if mka WITH_TIDY=false SELINUX_IGNORE_NEVERALLOWS=true bacon -j2 2>&1 | tee /mnt/lineage/bacon.log | awk 'NR%1000==0 || /FAILED:|error:|Error [1-9]|No space left|Target package:|Package complete:/'; then
+            if mka \
+              WITH_TIDY=false \
+              SELINUX_IGNORE_NEVERALLOWS=true \
+              WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true \
+              WITH_DEXPREOPT_DEBUG_INFO=false \
+              PRODUCT_MINIMIZE_JAVA_DEBUG_INFO=true \
+              PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD=false \
+              ART_BUILD_TARGET_DEBUG=false \
+              ART_BUILD_HOST_DEBUG=false \
+              USE_DEX2OAT_DEBUG=false \
+              bacon -j3 2>&1 | tee "$LOG_FILE" | awk 'NR%1000==0 || /FAILED:|error:|Error [1-9]|No space left|Target package:|Package complete:/'; then
               echo "=== Compilation 100% reussie ! ==="
               exit 0
             fi
 
             FIXED=0
 
-            if grep -qi "no space left on device" /mnt/lineage/bacon.log; then
-              echo "[AUTO-HEAL] Liberation d'espace disque (symbols + temp + anciennes pages de logs)"
+            if grep -qi "no space left on device" "$LOG_FILE"; then
+              echo "[AUTO-HEAL] Liberation d'espace disque (symbols + temp)"
               find out/target/product/tianchi/symbols -type f -delete 2>/dev/null || true
-              find /mnt/lineage/runner_pages -type f -mmin +2 -delete 2>/dev/null || true
               rm -rf out/soong/.temp /mnt/lineage/tmp/* 2>/dev/null || true
               df -h / /mnt
               FIXED=1
             fi
 
             if [ $FIXED -eq 0 ]; then
-              SE_FILES=$(grep -oP "device/sony/[^:]+\.(te|contexts|rc):\d+" /mnt/lineage/bacon.log | sort -u || true)
+              SE_FILES=$(grep -oP "device/sony/[^:]+\.(te|contexts|rc):\d+" "$LOG_FILE" | sort -u || true)
               for LOC in $SE_FILES; do
                 F=$(echo "$LOC" | cut -d: -f1)
                 L=$(echo "$LOC" | cut -d: -f2)
@@ -160,7 +195,7 @@ jobs:
             fi
 
             if [ $FIXED -eq 0 ]; then
-              UNKNOWN_TYPES=$(grep -oP "(?:ERROR 'unknown type |type )\K[a-zA-Z0-9_-]+(?='| is not defined)" /mnt/lineage/bacon.log | grep -v "^reqd_mask_type$" | sort -u || true)
+              UNKNOWN_TYPES=$(grep -oP "(?:ERROR 'unknown type |type )\K[a-zA-Z0-9_-]+(?='| is not defined)" "$LOG_FILE" | grep -v "^reqd_mask_type$" | sort -u || true)
               for T in $UNKNOWN_TYPES; do
                 echo "[AUTO-HEAL] Declaration type SELinux : $T"
                 if [[ "$T" == *_exec ]]; then
@@ -175,7 +210,7 @@ jobs:
             fi
 
             if [ $FIXED -eq 0 ]; then
-              BAD_RES=$(grep -oP "(?:resource|attribute|duplicate value for resource) '[^']+'" /mnt/lineage/bacon.log | grep -oP "'[^']+'" | tr -d "'" | awk -F/ '{print $NF}' | sort -u || true)
+              BAD_RES=$(grep -oP "(?:resource|attribute|duplicate value for resource) '[^']+'" "$LOG_FILE" | grep -oP "'[^']+'" | tr -d "'" | awk -F/ '{print $NF}' | sort -u || true)
               for R in $BAD_RES; do
                 echo "[AUTO-HEAL] Suppression ressource/attribut XML obsolete ou en double : $R"
                 grep -rl "name=\"$R\"" device/sony/ | xargs -r sed -i "/name=\"$R\"/d"
@@ -184,7 +219,7 @@ jobs:
             fi
 
             if [ $FIXED -eq 0 ]; then
-              MISSING_TARGETS=$(grep -oP "ninja: error: '[^']+', needed by '[^']+', missing" /mnt/lineage/bacon.log | sed -E "s/ninja: error: '([^']+)'.*/\1/" | sort -u || true)
+              MISSING_TARGETS=$(grep -oP "ninja: error: '[^']+', needed by '[^']+', missing" "$LOG_FILE" | sed -E "s/ninja: error: '([^']+)'.*/\1/" | sort -u || true)
               for M in $MISSING_TARGETS; do
                 BASENAME=$(basename "$M")
                 echo "[AUTO-HEAL] Retrait de la cible manquante : $BASENAME ($M)"
@@ -193,7 +228,7 @@ jobs:
               done
             fi
 
-            if grep -qE "Error: .*system\.img.*too large|Out of space|Calculated filesystem size .* larger than partition size" /mnt/lineage/bacon.log; then
+            if grep -qE "Error: .*system\.img.*too large|Out of space|Calculated filesystem size .* larger than partition size" "$LOG_FILE"; then
               echo "[AUTO-HEAL] Augmentation de BOARD_SYSTEMIMAGE_PARTITION_SIZE pour system.img Android 12"
               sed -i 's/BOARD_SYSTEMIMAGE_PARTITION_SIZE := .*/BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2147483648/g' device/sony/tianchi/BoardConfig.mk device/sony/yukon/BoardConfigCommon.mk 2>/dev/null || true
               FIXED=1
@@ -201,13 +236,20 @@ jobs:
 
             if [ $FIXED -eq 0 ]; then
               echo "=== Erreur non reconnue automatiquement : affichage des 50 dernieres lignes ==="
-              grep -n -E "FAILED:|error:|Error [1-9]" -C 3 /mnt/lineage/bacon.log | tail -n 50
+              grep -n -E "FAILED:|error:|Error [1-9]" -C 3 "$LOG_FILE" | tail -n 50
               exit 1
             fi
 
             ATTEMPT=$((ATTEMPT + 1))
           done
           exit 1
+
+      - name: Disk usage report
+        if: always()
+        run: |
+          df -h / /mnt
+          df -i / /mnt
+          du -sh /mnt/lineage/out/* 2>/dev/null | sort -hr | head -n 15 || true
 
       - name: Publish ROM ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
