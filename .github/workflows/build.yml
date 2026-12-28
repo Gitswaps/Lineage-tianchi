@@ -16,6 +16,8 @@ jobs:
 
       - name: Free maximum disk space on / and /mnt and configure 2GB Swap
         run: |
+          ROOT_DEV=$(df --output=source / | tail -n 1)
+          sudo tune2fs -m 0 "$ROOT_DEV" 2>/dev/null || true
           sudo systemctl stop docker docker.socket containerd || true
           sudo docker system prune -af --volumes || true
           sudo apt-get purge -y --auto-remove azure-cli google-cloud-cli microsoft-edge-stable google-chrome-stable firefox 'postgresql*' 'mysql*' 'temurin-*' 'dotnet-*' 'mono-*' || true
@@ -149,7 +151,7 @@ jobs:
           sed -i 's/ifeq ($(SELINUX_IGNORE_NEVERALLOWS),true)/ifneq ($(SELINUX_IGNORE_NEVERALLOWS),false)/g' /tmp/lineage/system/sepolicy/Android.mk 2>/dev/null || true
           python3 -c 'import glob,xml.etree.ElementTree as ET; [ (lambda t,r: (lambda s,rm: ([r.remove(i) for i in rm], t.write(xf,encoding="utf-8",xml_declaration=True)) if rm else None)(set(), [c for c in list(r) if c.attrib.get("name") and ((c.tag,c.attrib["name"]) in s or s.add((c.tag,c.attrib["name"])) is not None)]) if r.tag=="resources" else None)(ET.parse(xf), ET.parse(xf).getroot()) for xf in glob.glob("/tmp/lineage/device/sony/**/overlay/**/*.xml",recursive=True) ]' || true
 
-      - name: Compile LineageOS 19.1 with Auto-Heal v63 (bacon 100%)
+      - name: Compile LineageOS 19.1 with Auto-Heal v64 (bacon 100%)
         run: |
           cd /tmp/lineage
           ROOT_FREE_GB=$(df -BG --output=avail / | tail -n 1 | tr -dc '0-9')
@@ -222,6 +224,53 @@ jobs:
               fi
               ls -lh out/target/product/tianchi/lineage-19.1-*-Mounir_Rahji-tianchi.zip out/target/product/tianchi/boot.img
               exit 0
+            fi
+
+            # === SAUVETAGE OTA DIRECT SI LA COMPILATION EST DEJA TERMINEE (99.9%) ===
+            if grep -qi "no space left on device" "$LOG_FILE" && grep -qE "lineage_tianchi-ota-|ota_metadata|CMSException|signapk" "$LOG_FILE"; then
+              TARGET_ZIP=$(ls -1t out/target/product/tianchi/obj/PACKAGING/target_files_intermediates/*-target_files-*.zip 2>/dev/null | head -n 1 || true)
+              if [ -n "$TARGET_ZIP" ] && [ -f "out/target/product/tianchi/boot.img" ] && [ -x "out/host/linux-x86/bin/ota_from_target_files" ]; then
+                echo "[RESCUE OTA] Verification de l'integrite de $TARGET_ZIP..."
+                if unzip -tq "$TARGET_ZIP" >/dev/null 2>&1; then
+                  echo "[RESCUE OTA] target_files.zip valide ! Liberation massive (~45-50G) de out/soong/.intermediates avant signature..."
+                  kill "$CLEANER_PID" 2>/dev/null || true
+                  sudo swapoff /swapfile 2>/dev/null && sudo rm -f /swapfile || true
+                  rm -rf \
+                    out/soong/.intermediates \
+                    out/soong/.temp \
+                    out/target/product/tianchi/symbols \
+                    out/target/product/tianchi/obj/SHARED_LIBRARIES \
+                    out/target/product/tianchi/obj/STATIC_LIBRARIES \
+                    out/target/product/tianchi/obj/EXECUTABLES \
+                    out/target/product/tianchi/lineage_tianchi-ota-*.zip \
+                    out/target/product/tianchi/ota_metadata \
+                    "${BUILD_TMP:?}"/* /mnt/lineage/tmp/* /mnt/lineage/cache/* 2>/dev/null || true
+                  df -h / /mnt
+                  DATE_TAG=$(date +%Y%m%d)
+                  OUT_ZIP="out/target/product/tianchi/lineage-19.1-${DATE_TAG}-Mounir_Rahji-tianchi.zip"
+                  KEY_PATH="build/make/target/product/security/testkey"
+                  mkdir -p /tmp/ota-tmp
+                  export TMPDIR=/tmp/ota-tmp
+                  export _JAVA_OPTIONS="-Xmx3g -Djava.io.tmpdir=/tmp/ota-tmp"
+                  export PATH="$PWD/out/host/linux-x86/bin:$PWD/prebuilts/jdk/jdk11/linux-x86/bin:$PATH"
+                  export JAVA_HOME="$PWD/prebuilts/jdk/jdk11/linux-x86"
+                  export LD_LIBRARY_PATH="$PWD/out/host/linux-x86/lib64:${LD_LIBRARY_PATH:-}"
+                  if "$PWD/out/host/linux-x86/bin/ota_from_target_files" \
+                    -v \
+                    -p "$PWD/out/host/linux-x86" \
+                    -k "$PWD/$KEY_PATH" \
+                    --block \
+                    "$TARGET_ZIP" \
+                    "$OUT_ZIP"; then
+                    echo "=== [RESCUE OTA] Signature et packaging 100% reussis ! ==="
+                    ls -lh "$OUT_ZIP" out/target/product/tianchi/boot.img
+                    exit 0
+                  else
+                    echo "[RESCUE OTA] Echec de ota_from_target_files"
+                    exit 1
+                  fi
+                fi
+              fi
             fi
 
             FIXED=0
